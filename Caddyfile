@@ -1,0 +1,18 @@
+:{$PORT:80} {
+    root * /app
+    encode zstd gzip
+
+    # Kode & berkas internal tidak boleh diunduh lewat web.
+    # (Pengganti .htaccess; Caddy tidak membaca .htaccess.)
+    @private path /Config/* /Partials/* /database/* /scripts/* /docker/* /uploads/* /vendor/* /.git/* /.env* /Dockerfile* /Caddyfile /docker-compose.yml /.dockerignore /.gitignore *.md *.sql *.ini
+    respond @private 404
+
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options SAMEORIGIN
+        Referrer-Policy strict-origin-when-cross-origin
+        -Server
+    }
+
+    php_server
+}
