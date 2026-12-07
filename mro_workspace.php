@@ -1099,8 +1099,10 @@ require_once "Partials/header.php";
     .ws-nav-link.active { background: #e0f2fe; color: #0369a1; font-weight: 700; }
     .ws-pill { font-size: 11px; background: #f1f5f9; border: 1px solid #cbd5e1; color: #334155; border-radius: 6px; padding: 1px 6px; font-weight: 700; }
     .tat-row { display: grid; grid-template-columns: 270px 1fr; gap: 14px; align-items: center; padding: 12px 0; border-bottom: 1px solid #f1f5f9; }
-    .tat-track { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; }
-    .bar-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
+    .tat-track { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px; padding: 8px 10px; min-width: 0; overflow-x: auto; }
+    .tat-track-inner { min-width: 520px; }
+    .bar-note { margin: -2px 0 6px 73px; font-size: 11px; color: #64748b; line-height: 1.4; white-space: normal; }
+    .bar-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; white-space: nowrap; }
     .bar-orange { height: 12px; background: #f97316; border-radius: 4px; display: inline-block; }
     .bar-blue   { height: 12px; background: #0284c7; border-radius: 4px; display: inline-block; }
     .bar-purple { height: 12px; background: #7c3aed; border-radius: 4px; display: inline-block; flex: none; }
@@ -1339,6 +1341,7 @@ require_once "Partials/header.php";
                             </div>
 
                             <div class="tat-track">
+                              <div class="tat-track-inner">
                                 <div class="bar-line">
                                     <span style="width:65px; color:#c2410c; font-weight:600;">Planned:</span>
                                     <span class="bar-orange" style="width:<?= max(4, $p_pct) ?>%;"></span>
@@ -1351,14 +1354,14 @@ require_once "Partials/header.php";
                                         <?php if ($ab['off'] > 0): ?><span class="bar-spacer" style="width:<?= (int)$ab['off'] ?>%;"></span><?php endif; ?>
                                         <span class="bar-purple" style="width:<?= (int)$ab['w'] ?>%;"></span>
                                         <strong>+<?= (int)$ab['days'] ?> hari</strong>
-                                        <small style="color:#64748b;">
-                                            (<?= htmlspecialchars($ab['ticket']) ?>
-                                            <?php if ($ab['start'] !== ''): ?>
-                                                &middot; Mulai: <?= htmlspecialchars($ab['start']) ?> &middot; Selesai: <?= htmlspecialchars((string)$ab['end']) ?>
-                                            <?php else: ?>
-                                                &middot; tanggal Customer Approved tidak tercatat
-                                            <?php endif; ?>)
-                                        </small>
+                                    </div>
+                                    <div class="bar-note">
+                                        <?= htmlspecialchars($ab['ticket']) ?>
+                                        <?php if ($ab['start'] !== ''): ?>
+                                            &middot; Mulai: <?= htmlspecialchars($ab['start']) ?> &middot; Selesai: <?= htmlspecialchars((string)$ab['end']) ?>
+                                        <?php else: ?>
+                                            &middot; tanggal Customer Approved tidak tercatat
+                                        <?php endif; ?>
                                     </div>
                                 <?php endforeach; ?>
                                 <div class="bar-line">
@@ -1388,6 +1391,7 @@ require_once "Partials/header.php";
                                         <?php endif; ?>
                                     <?php endif; ?>
                                 </div>
+                              </div>
                             </div>
                         </div>
                     <?php endforeach; ?>
