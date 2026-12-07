@@ -61,39 +61,50 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 cp.engine_scope AS pic_engine_scope,
                 cp.is_active AS pic_is_active
 
-            FROM users u
+            FROM (
+                SELECT
+                    u0.id,
+                    u0.name,
+                    u0.email,
+                    u0.password,
+                    u0.role,
+                    u0.customer_id,
+                    u0.engine_scope,
+                    u0.customer_pic_id,
+                    COALESCE(
+                        u0.customer_pic_id,
+                        (
+                            SELECT cp2.id
+                            FROM customer_pics cp2
+                            WHERE cp2.customer_id = u0.customer_id
+                              AND (
+                                  (
+                                      cp2.pic_email IS NOT NULL
+                                      AND TRIM(cp2.pic_email) <> ''
+                                      AND LOWER(TRIM(cp2.pic_email)) = LOWER(TRIM(u0.email))
+                                  )
+                                  OR LOWER(TRIM(cp2.pic_name)) = LOWER(TRIM(u0.name))
+                              )
+                            ORDER BY
+                                CASE
+                                    WHEN cp2.pic_email IS NOT NULL
+                                     AND TRIM(cp2.pic_email) <> ''
+                                     AND LOWER(TRIM(cp2.pic_email)) = LOWER(TRIM(u0.email))
+                                    THEN 0
+                                    ELSE 1
+                                END,
+                                cp2.id ASC
+                            LIMIT 1
+                        )
+                    ) AS resolved_pic_id
+                FROM users u0
+                WHERE LOWER(TRIM(u0.email)) = LOWER(TRIM(?))
+                LIMIT 1
+            ) u
 
             LEFT JOIN customer_pics cp
-                ON cp.id = COALESCE(
-                    u.customer_pic_id,
-                    (
-                        SELECT cp2.id
-                        FROM customer_pics cp2
-                        WHERE cp2.customer_id = u.customer_id
-                          AND (
-                              (
-                                  cp2.pic_email IS NOT NULL
-                                  AND TRIM(cp2.pic_email) <> ''
-                                  AND LOWER(TRIM(cp2.pic_email)) = LOWER(TRIM(u.email))
-                              )
-                              OR LOWER(TRIM(cp2.pic_name)) = LOWER(TRIM(u.name))
-                          )
-                        ORDER BY
-                            CASE
-                                WHEN cp2.pic_email IS NOT NULL
-                                 AND TRIM(cp2.pic_email) <> ''
-                                 AND LOWER(TRIM(cp2.pic_email)) = LOWER(TRIM(u.email))
-                                THEN 0
-                                ELSE 1
-                            END,
-                            cp2.id ASC
-                        LIMIT 1
-                    )
-                )
+                ON cp.id = u.resolved_pic_id
                 AND cp.customer_id = u.customer_id
-
-            WHERE LOWER(TRIM(u.email)) = LOWER(TRIM(?))
-            LIMIT 1
         ";
 
         $stmt = $conn->prepare($sql);
