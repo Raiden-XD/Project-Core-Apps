@@ -1103,6 +1103,8 @@ require_once "Partials/header.php";
     .bar-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; font-size: 12px; }
     .bar-orange { height: 12px; background: #f97316; border-radius: 4px; display: inline-block; }
     .bar-blue   { height: 12px; background: #0284c7; border-radius: 4px; display: inline-block; }
+    .bar-purple { height: 12px; background: #7c3aed; border-radius: 4px; display: inline-block; flex: none; }
+    .bar-spacer { display: inline-block; height: 12px; flex: none; }
     .gate-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 12px; }
     .gate-box-link { text-decoration: none; color: inherit; display: block; }
     .gate-box {
@@ -1183,11 +1185,18 @@ require_once "Partials/header.php";
             foreach ($tat_gates as $g) {
                 $max_days = max($max_days, (int)$g['plan_days'], (int)$g['actual_days']);
             }
+            foreach ($tickets_by_gate as $tg_list_) {
+                foreach ($tg_list_ as $tg_row_) {
+                    if (($tg_row_['flow_stage'] ?? '') === '4. Customer Approved') {
+                        $max_days = max($max_days, (int)($tg_row_['additional_tat_days'] ?? 0));
+                    }
+                }
+            }
             ?>
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">STATUS — TAT Items (Sinkron Gate &amp; WCD)</h2>
                 <small style="color:#64748b;">
-                    <strong style="color:#f97316;">Bar Oranye = Planning TAT</strong> | <strong style="color:#0284c7;">Bar Biru = Actual TAT</strong>.
+                    <strong style="color:#f97316;">Bar Oranye = Planning TAT</strong> | <strong style="color:#0284c7;">Bar Biru = Actual TAT</strong> | <strong style="color:#7c3aed;">Bar Ungu = Additional TAT</strong> (mulai tanggal Ticket disetujui Customer).
                     Actual TAT berjalan selama gate berstatus <em>Active</em>, berhenti selama Engine <em>On Hold</em>, dan dikunci saat gate ditutup.
                 </small>
                 <?php if ($engine_status === 'On Hold'): ?>
@@ -1244,6 +1253,35 @@ require_once "Partials/header.php";
                         <?php
                         $gate_tickets = $tickets_by_gate[$gid] ?? [];
                         $gate_approved_add_tat = (int)($approved_add_tat_by_gate[$gid] ?? 0);
+
+                        // Bar Additional TAT: satu bar per Ticket yang sudah Customer Approved dan punya +TAT.
+                        // Bar dimulai dari tanggal Customer menyetujui Ticket (approved_at).
+                        $gate_add_bars = [];
+                        foreach ($gate_tickets as $gt_) {
+                            if (($gt_['flow_stage'] ?? '') !== '4. Customer Approved') {
+                                continue;
+                            }
+                            $ad_days = max(0, (int)($gt_['additional_tat_days'] ?? 0));
+                            if ($ad_days <= 0) {
+                                continue;
+                            }
+                            $ad_start = !empty($gt_['approved_at']) ? substr((string)$gt_['approved_at'], 0, 10) : '';
+                            $ad_end   = $ad_start !== '' ? $calc_plan_end($ad_start, $ad_days) : null;
+                            $ad_w     = min(100, max(4, (int)round(($ad_days / $max_days) * 85)));
+                            $ad_off   = 0;
+                            if ($ad_start !== '' && $p_start !== '') {
+                                $ad_off = max(0, $days_incl($p_start, $ad_start) - 1);
+                            }
+                            $ad_off_pct = min(100 - $ad_w, (int)round(($ad_off / $max_days) * 85));
+                            $gate_add_bars[] = [
+                                'ticket' => (string)($gt_['ticket_number'] ?? ('Ticket #' . (int)$gt_['id'])),
+                                'days'   => $ad_days,
+                                'start'  => $ad_start,
+                                'end'    => $ad_end,
+                                'w'      => $ad_w,
+                                'off'    => max(0, $ad_off_pct),
+                            ];
+                        }
                         ?>
                         <div class="tat-row">
                             <div>
@@ -1307,6 +1345,22 @@ require_once "Partials/header.php";
                                     <strong><?= $p_days ?> hari</strong>
                                     <small style="color:#64748b;">(Selesai: <?= htmlspecialchars($p_end) ?>)</small>
                                 </div>
+                                <?php foreach ($gate_add_bars as $ab): ?>
+                                    <div class="bar-line">
+                                        <span style="width:65px; color:#7c3aed; font-weight:600;">Add. TAT:</span>
+                                        <?php if ($ab['off'] > 0): ?><span class="bar-spacer" style="width:<?= (int)$ab['off'] ?>%;"></span><?php endif; ?>
+                                        <span class="bar-purple" style="width:<?= (int)$ab['w'] ?>%;"></span>
+                                        <strong>+<?= (int)$ab['days'] ?> hari</strong>
+                                        <small style="color:#64748b;">
+                                            (<?= htmlspecialchars($ab['ticket']) ?>
+                                            <?php if ($ab['start'] !== ''): ?>
+                                                &middot; Mulai: <?= htmlspecialchars($ab['start']) ?> &middot; Selesai: <?= htmlspecialchars((string)$ab['end']) ?>
+                                            <?php else: ?>
+                                                &middot; tanggal Customer Approved tidak tercatat
+                                            <?php endif; ?>)
+                                        </small>
+                                    </div>
+                                <?php endforeach; ?>
                                 <div class="bar-line">
                                     <span style="width:65px; color:#0369a1; font-weight:600;">Actual:</span>
                                     <?php if ($a_days > 0): ?>
