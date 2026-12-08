@@ -1,11 +1,7 @@
 <?php
-// Tangkap output liar (spasi/baris kosong dari file include) agar tidak masuk ke isi berkas biner.
+
 ob_start();
 
-/**
- * Mengunduh lampiran tiket dari database, dengan pemeriksaan hak akses.
- * Pengganti link langsung ke folder uploads/ (yang bisa dibuka siapa saja yang tahu nama file).
- */
 require_once __DIR__ . "/Config/db.php";
 require_once __DIR__ . "/Config/auth.php";
 require_once __DIR__ . "/Config/security.php";
@@ -24,9 +20,8 @@ function download_deny(int $code, string $msg): void
 
 $filename = (string)($_GET['f'] ?? '');
 
-// Nama file buatan aplikasi hanya berisi huruf, angka, titik, garis bawah, dan strip.
 if ($filename === '' || strlen($filename) > 255 || !preg_match('/^[A-Za-z0-9._-]+$/', $filename)) {
-    download_deny(404, 'File tidak ditemukan.');
+    download_deny(404, 'File not found.');
 }
 
 $stmt = $conn->prepare("
@@ -36,8 +31,8 @@ $stmt = $conn->prepare("
     LIMIT 1
 ");
 if (!$stmt) {
-    error_log('download.php prepare gagal: ' . $conn->error);
-    download_deny(500, 'Terjadi kesalahan sistem.');
+    error_log('download.php prepare failed: ' . $conn->error);
+    download_deny(500, 'A system error occurred.');
 }
 $stmt->bind_param('sss', $filename, $filename, $filename);
 $stmt->execute();
@@ -67,21 +62,18 @@ if ($ticket) {
         }
     }
 } elseif (is_admin()) {
-    // File yang belum terhubung ke tiket manapun hanya boleh dilihat admin.
     $allowed = true;
 }
 
 if (!$allowed) {
-    // Respons sama untuk "tidak ada" dan "dilarang" agar nama file tidak bisa ditebak.
-    download_deny(404, 'File tidak ditemukan.');
+    download_deny(404, 'File not found.');
 }
 
 $file = storage_fetch($conn, $filename);
 if (!$file) {
-    download_deny(404, 'File tidak ditemukan.');
+    download_deny(404, 'File not found.');
 }
 
-// Tipe konten ditentukan dari ekstensi yang sudah divalidasi saat upload, bukan dari klien.
 $mime = storage_mime_for($filename);
 $inline = in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'], true);
 
