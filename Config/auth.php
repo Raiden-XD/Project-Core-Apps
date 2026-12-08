@@ -80,7 +80,7 @@ function require_customer_pic(): void
         empty($user['customer_pic_id'])
     ) {
         http_response_code(403);
-        exit('Akun Customer PIC belum terhubung dengan identitas PIC yang valid.');
+        exit('The Customer PIC account is not linked to a valid PIC identity.');
     }
 }
 
