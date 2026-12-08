@@ -113,41 +113,41 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
 <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
         <div>
-            <h2 style="margin:0 0 4px 0;">Rekap Daftar Tiket MRO</h2>
+            <h2 style="margin:0 0 4px 0;">MRO Ticket Summary</h2>
             <small style="color:#64748b;">
-                Diskusi, revisi/balasan PIC, dan log aktivitas dikelola di menu <strong>ACTIONS &rarr; Customer</strong> pada Workspace.
+                Discussions, PIC revisions/replies, and the activity log are managed under <strong>ACTIONS &rarr; Customer</strong> in the Workspace.
             </small>
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-            <a href="landing.php" class="btn" style="background:#e2e8f0; color:#0f172a;">Landing Engine Scope</a>
+            <a href="landing.php" class="btn" style="background:#e2e8f0; color:#0f172a;">Engine Scope Landing</a>
             <a href="<?= htmlspecialchars($export_url) ?>" class="btn" style="background:#16a34a; color:#ffffff;">Export CSV</a>
         </div>
     </div>
 
     <?php if (!empty($_GET['created'])): ?>
         <div style="background:#dcfce7; color:#166534; padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:13px;">
-            Tiket baru berhasil disimpan dan masuk ke daftar rekap.
+            The new ticket was saved and added to the summary list.
         </div>
     <?php endif; ?>
 
     <?php if (!empty($_GET['engine_on_hold'])): ?>
         <div style="background:#fef3c7; color:#92400e; padding:10px 12px; border-radius:8px; margin-bottom:14px; font-size:13px;">
-            Perhatian: tiket dibuat pada engine berstatus <strong>On Hold</strong>. Penambahan dan pemulaan gate baru tetap ditangguhkan sampai status mesin dikembalikan ke Open.
+            Note: this ticket was created on an engine with <strong>On Hold</strong> status. Adding and starting new gates remains suspended until the engine status is returned to Open.
         </div>
     <?php endif; ?>
 
     <div class="kpi-grid" style="margin-bottom:14px;">
         <div class="kpi-box">
-            <div class="kpi-label">Total Tiket</div>
+            <div class="kpi-label">Total Tickets</div>
             <div class="kpi-value"><?= count($tickets) ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Akumulasi Estimasi Biaya</div>
+            <div class="kpi-label">Accumulated Estimated Cost</div>
             <div class="kpi-value">$<?= number_format($total_cost, 2) ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Akumulasi Tambahan TAT Disetujui</div>
-            <div class="kpi-value">+<?= $total_tat ?> hari</div>
+            <div class="kpi-label">Accumulated Approved Additional TAT</div>
+            <div class="kpi-value">+<?= $total_tat ?> days</div>
         </div>
     </div>
 
@@ -156,11 +156,11 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
             <input type="hidden" name="customer_id" value="<?= $filter_cust_id ?>">
         <?php endif; ?>
         <div>
-            <input type="text" name="q" value="<?= htmlspecialchars($filter_search) ?>" placeholder="Cari No. Tiket / Subject / PN / Engine...">
+            <input type="text" name="q" value="<?= htmlspecialchars($filter_search) ?>" placeholder="Search Ticket No. / Subject / PN / Engine...">
         </div>
         <div>
             <select name="category">
-                <option value="">Semua Kategori</option>
+                <option value="">All Categories</option>
                 <option value="PO Procurement" <?= $filter_category === 'PO Procurement' ? 'selected' : '' ?>>PO Procurement</option>
                 <option value="SubCon" <?= $filter_category === 'SubCon' ? 'selected' : '' ?>>SubCon</option>
                 <option value="Execution & Finding" <?= $filter_category === 'Execution & Finding' ? 'selected' : '' ?>>Execution &amp; Finding</option>
@@ -168,7 +168,7 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
         </div>
         <div>
             <select name="stage">
-                <option value="">Semua Tahapan</option>
+                <option value="">All Stages</option>
                 <option value="1. Ticketing (Draft/Open)" <?= $filter_stage === '1. Ticketing (Draft/Open)' ? 'selected' : '' ?>>1. Ticketing (Draft/Open)</option>
                 <option value="2. GMF Internal Review" <?= $filter_stage === '2. GMF Internal Review' ? 'selected' : '' ?>>2. GMF Internal Review</option>
                 <option value="3. Sent to Customer" <?= $filter_stage === '3. Sent to Customer' ? 'selected' : '' ?>>3. Sent to Customer</option>
@@ -184,19 +184,19 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
     <table>
         <thead>
             <tr>
-                <th>No. Tiket</th>
+                <th>Ticket No.</th>
                 <th>Engine Scope</th>
                 <th>Customer</th>
-                <th>Kategori</th>
+                <th>Category</th>
                 <th>Subject</th>
-                <th>Biaya &amp; TAT</th>
+                <th>Cost &amp; TAT</th>
                 <th>Status</th>
                 <th>Workspace</th>
             </tr>
         </thead>
         <tbody>
             <?php if (empty($tickets)): ?>
-                <tr><td colspan="8">Belum ada data tiket yang sesuai filter.</td></tr>
+                <tr><td colspan="8">No tickets match the current filters.</td></tr>
             <?php else: ?>
                 <?php foreach ($tickets as $tk): ?>
                     <?php
@@ -210,11 +210,11 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
                         <td><?= htmlspecialchars($tk['company_name']) ?></td>
                         <td><span class="badge"><?= htmlspecialchars($tk['category']) ?></span></td>
                         <td><?= htmlspecialchars($tk['subject']) ?></td>
-                        <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?> <br><small>+<?= (int)$tk['additional_tat_days'] ?> hr</small></td>
+                        <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?> <br><small>+<?= (int)$tk['additional_tat_days'] ?> days</small></td>
                         <td><span class="badge"><?= htmlspecialchars($tk['flow_stage']) ?></span></td>
                         <td>
                             <a href="<?= htmlspecialchars($ws_link) ?>" class="btn btn-primary" style="font-size:11px; padding:5px 8px;">
-                                Buka Action Customer &rarr;
+                                Open Customer Actions &rarr;
                             </a>
                         </td>
                     </tr>
