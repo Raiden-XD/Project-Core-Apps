@@ -100,7 +100,7 @@ if (
 
 if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
-    exit('Token keamanan tidak valid. Silakan muat ulang halaman.');
+    exit('Invalid security token. Please reload the page.');
 }
 
 $id = (int)($_POST['id'] ?? 0);
@@ -166,7 +166,7 @@ $check = $conn->prepare("
 
 if (!$check) {
     error_log(
-        'Prepare check revise_ticket gagal: ' . $conn->error
+        'revise_ticket check prepare failed: ' . $conn->error
     );
     revise_back();
 }
@@ -175,7 +175,7 @@ $check->bind_param('i', $id);
 
 if (!$check->execute()) {
     error_log(
-        'Execute check revise_ticket gagal: ' . $check->error
+        'revise_ticket check execute failed: ' . $check->error
     );
     $check->close();
     revise_back();
@@ -248,7 +248,7 @@ if ($ticket_gate_id === null && $engine_scope !== '') {
 
     if (!$gate_check) {
         error_log(
-            'Prepare pencarian Gate revise_ticket gagal: ' .
+            'revise_ticket gate lookup prepare failed: ' .
             $conn->error
         );
         revise_back();
@@ -262,7 +262,7 @@ if ($ticket_gate_id === null && $engine_scope !== '') {
 
     if (!$gate_check->execute()) {
         error_log(
-            'Execute pencarian Gate revise_ticket gagal: ' .
+            'revise_ticket gate lookup execute failed: ' .
             $gate_check->error
         );
         $gate_check->close();
@@ -351,7 +351,7 @@ $stmt = $conn->prepare($sql);
 
 if (!$stmt) {
     error_log(
-        'Prepare update revise_ticket gagal: ' . $conn->error
+        'revise_ticket update prepare failed: ' . $conn->error
     );
     revise_back();
 }
@@ -360,7 +360,7 @@ $stmt->bind_param($types, ...$params);
 
 if (!$stmt->execute()) {
     error_log(
-        'Execute revise_ticket gagal: ' . $stmt->error
+        'revise_ticket update execute failed: ' . $stmt->error
     );
     $stmt->close();
     revise_back();
@@ -385,15 +385,15 @@ if ($affected_rows > 0) {
         'SN: ' . ($serial_number !== '' ? $serial_number : '-'),
         'Subject: ' . $subject,
         'Est. Cost: $' . number_format($estimated_cost, 2),
-        '+TAT yang diajukan: ' . $additional_tat . ' hari',
+        '+TAT requested: ' . $additional_tat . ' days',
         'Gate ID: ' . ($ticket_gate_id !== null ? $ticket_gate_id : '-')
     ];
 
     if ($new_file !== null) {
-        $parts[] = 'Lampiran revisi: ' . $new_file;
+        $parts[] = 'Revision attachment: ' . $new_file;
     }
 
-    $log_note = '[REVISI DATA TEKNIS EO] ' .
+    $log_note = '[EO TECHNICAL DATA REVISION] ' .
         implode(' | ', $parts);
 
     $log = $conn->prepare("
@@ -413,7 +413,7 @@ if ($affected_rows > 0) {
 
         if (!$log->execute()) {
             error_log(
-                'Gagal menyimpan log revise_ticket: ' .
+                'Failed to save the revise_ticket log: ' .
                 $log->error
             );
         }
