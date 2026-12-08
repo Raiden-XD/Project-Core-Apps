@@ -46,15 +46,15 @@ $check = $conn->query("SHOW TABLES LIKE 'part_issues'");
 $has_table = $check && $check->num_rows > 0;
 if (!$has_table) {
     http_response_code(500);
-    exit('Tabel part_issues belum tersedia. Jalankan migration_part_management.sql terlebih dahulu.');
+    exit('The part_issues table is not available yet. Run migration_part_management.sql first.');
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
-        $error = 'Sesi formulir tidak valid. Muat ulang halaman lalu coba lagi.';
+        $error = 'Invalid form session. Reload the page and try again.';
     } elseif (!$can_create) {
         http_response_code(403);
-        exit('Akun Customer PIC hanya dapat melihat riwayat temuan part.');
+        exit('Customer PIC accounts can only view the part findings history.');
     } else {
         $customer_id = (int)($_POST['customer_id'] ?? 0);
         $engine_scope = trim((string)($_POST['engine_scope'] ?? ''));
@@ -67,9 +67,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $description = trim((string)($_POST['description'] ?? ''));
 
         if (!part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, $customer_id, $engine_scope)) {
-            $error = 'Anda tidak memiliki akses ke Engine Scope tersebut.';
+            $error = 'You do not have access to that Engine Scope.';
         } elseif ($gate_id <= 0 || $part_number === '' || $part_name === '' || $defect_category === '' || $part_condition === '' || $description === '') {
-            $error = 'Lengkapi Gate aktif, Part Number, nama part, kategori temuan, kondisi, dan uraian masalah.';
+            $error = 'Complete the active Gate, Part Number, part name, finding category, condition, and problem description.';
         } else {
             $gate_q = $conn->prepare("SELECT id FROM engine_tat_items WHERE id = ? AND customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' LIMIT 1");
             $gate_q->bind_param('iis', $gate_id, $customer_id, $engine_scope);
@@ -77,22 +77,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $gate_ok = (bool)$gate_q->get_result()->fetch_assoc();
             $gate_q->close();
             if (!$gate_ok) {
-                $error = 'Temuan hanya dapat dicatat pada Gate yang sedang Active dan sesuai Engine Scope.';
+                $error = 'Findings can only be recorded on a Gate that is Active and matches the Engine Scope.';
             } else {
                 $ins = $conn->prepare("INSERT INTO part_issues (customer_id, engine_scope, gate_id, part_number, serial_number, part_name, defect_category, part_condition, description, status, reported_by_user_id, reported_by_name) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, 'Open', ?, ?)");
                 if (!$ins) {
-                    $error = 'Gagal menyiapkan penyimpanan temuan: ' . htmlspecialchars($conn->error);
+                    $error = 'Failed to prepare saving the finding: ' . htmlspecialchars($conn->error);
                 } else {
                     $uid = (int)$user['id'];
                     $ins->bind_param('isissssssis', $customer_id, $engine_scope, $gate_id, $part_number, $serial_number, $part_name, $defect_category, $part_condition, $description, $uid, $actor);
                     if ($ins->execute()) {
                         $new_id = (int)$ins->insert_id;
-                        $flash = 'Temuan part #' . $new_id . ' berhasil dicatat.';
+                        $flash = 'Part finding #' . $new_id . ' recorded successfully.';
                         $requested_customer = $customer_id;
                         $requested_engine = $engine_scope;
                         $requested_gate = $gate_id;
                     } else {
-                        $error = 'Gagal menyimpan temuan part: ' . htmlspecialchars($ins->error);
+                        $error = 'Failed to save the part finding: ' . htmlspecialchars($ins->error);
                     }
                     $ins->close();
                 }
@@ -129,7 +129,7 @@ include __DIR__ . '/Partials/header.php';
 </style>
 <div class="part-wrap">
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
-        <div><h2 style="margin:0">PART ISSUE TRACKING</h2><div class="part-muted">Pencatatan temuan part selama proses Engine MRO dan penelusuran riwayat antar-Engine.</div></div>
+        <div><h2 style="margin:0">PART ISSUE TRACKING</h2><div class="part-muted">Recording of part findings during the Engine MRO process and tracing of history across Engines.</div></div>
         <a href="<?= htmlspecialchars('mro_workspace.php?engine=' . urlencode($requested_engine) . '&customer_id=' . $requested_customer . '&tab=work_center_diary&gate_id=' . $requested_gate) ?>" style="text-decoration:none">← Kembali ke Work Daily</a>
     </div>
     <?php if ($flash): ?><div class="part-alert"><?= htmlspecialchars($flash) ?></div><?php endif; ?>
@@ -138,35 +138,35 @@ include __DIR__ . '/Partials/header.php';
     <?php if ($can_create): ?>
     <section class="part-card">
         <h3 style="margin:0 0 5px">Catat Temuan Part</h3>
-        <p class="part-muted">Engine dan Gate mengikuti konteks Work Daily yang dibuka. Temuan ini berdiri sendiri dan tidak otomatis membuat Ticket.</p>
+        <p class="part-muted">Engine and Gate follow the Work Daily context that was opened. This finding stands alone and does not automatically create a Ticket.</p>
         <?php if (!$active_gates): ?>
-            <p class="part-muted">Tidak ada Gate Active pada konteks Engine ini, atau konteks Engine belum dipilih. Buka Part Issue Tracking dari Work Daily pada Gate yang sedang Active.</p>
+            <p class="part-muted">There is no Active Gate in this Engine context, or no Engine context has been selected. Open Part Issue Tracking from Work Daily on a Gate that is Active.</p>
         <?php else: ?>
         <form method="post">
             <?= csrf_field() ?>
             <input type="hidden" name="customer_id" value="<?= (int)$requested_customer ?>">
             <input type="hidden" name="engine_scope" value="<?= htmlspecialchars($requested_engine) ?>">
             <div class="part-grid">
-                <div><label>Gate Aktif</label><select name="gate_id" required><?php foreach ($active_gates as $gate): ?><option value="<?= (int)$gate['id'] ?>" <?= (int)$gate['id'] === $requested_gate ? 'selected' : '' ?>><?= htmlspecialchars($gate['gate_name']) ?></option><?php endforeach; ?></select></div>
-                <div><label>Part Number (PN)</label><input name="part_number" maxlength="100" required placeholder="Contoh: 1234M56P01"></div>
-                <div><label>Serial Number (SN)</label><input name="serial_number" maxlength="100" placeholder="Isi jika part memiliki SN"></div>
-                <div><label>Nama Part</label><input name="part_name" maxlength="180" required placeholder="Nama komponen"></div>
-                <div><label>Kategori Temuan</label><select name="defect_category" required><option value="">Pilih kategori</option><option>Crack</option><option>Wear</option><option>Corrosion</option><option>Damage</option><option>Out of Tolerance</option><option>Missing</option><option>Other</option></select></div>
-                <div><label>Kondisi Part</label><select name="part_condition" required><option value="">Pilih kondisi</option><option>Unserviceable</option><option>Requires Inspection</option><option>Repairable</option><option>Scrap Candidate</option><option>Unknown</option></select></div>
-                <div class="full"><label>Uraian Masalah / Temuan</label><textarea name="description" rows="3" required placeholder="Jelaskan lokasi kerusakan, hasil inspeksi, ukuran jika ada, atau kondisi aktual part."></textarea></div>
+                <div><label>Active Gate</label><select name="gate_id" required><?php foreach ($active_gates as $gate): ?><option value="<?= (int)$gate['id'] ?>" <?= (int)$gate['id'] === $requested_gate ? 'selected' : '' ?>><?= htmlspecialchars($gate['gate_name']) ?></option><?php endforeach; ?></select></div>
+                <div><label>Part Number (PN)</label><input name="part_number" maxlength="100" required placeholder="e.g. 1234M56P01"></div>
+                <div><label>Serial Number (SN)</label><input name="serial_number" maxlength="100" placeholder="Fill in if the part has an SN"></div>
+                <div><label>Part Name</label><input name="part_name" maxlength="180" required placeholder="Component name"></div>
+                <div><label>Finding Category</label><select name="defect_category" required><option value="">Select category</option><option>Crack</option><option>Wear</option><option>Corrosion</option><option>Damage</option><option>Out of Tolerance</option><option>Missing</option><option>Other</option></select></div>
+                <div><label>Part Condition</label><select name="part_condition" required><option value="">Select condition</option><option>Unserviceable</option><option>Requires Inspection</option><option>Repairable</option><option>Scrap Candidate</option><option>Unknown</option></select></div>
+                <div class="full"><label>Problem / Finding Description</label><textarea name="description" rows="3" required placeholder="Describe the damage location, inspection results, dimensions if any, or the actual condition of the part."></textarea></div>
             </div>
-            <button type="submit" style="margin-top:12px;background:#0369a1;color:#fff;border:0;border-radius:7px;padding:10px 16px;font-weight:700;cursor:pointer">Simpan Temuan Part</button>
+            <button type="submit" style="margin-top:12px;background:#0369a1;color:#fff;border:0;border-radius:7px;padding:10px 16px;font-weight:700;cursor:pointer">Save Part Finding</button>
         </form>
         <?php endif; ?>
     </section>
     <?php endif; ?>
 
     <section class="part-card">
-        <h3 style="margin:0 0 4px">Riwayat Temuan Antar-Engine</h3>
-        <p class="part-muted">Pencarian berdasarkan PN menampilkan jenis part yang sama. PN + SN yang sama menunjukkan riwayat unit fisik yang sama. Data dibatasi pada Engine Scope yang boleh diakses akun ini.</p>
-        <div style="margin-bottom:12px"><input id="partSearch" type="search" placeholder="Cari PN, SN, nama part, Engine, atau uraian temuan..." style="width:min(100%,520px);padding:10px;border:1px solid #cbd5e1;border-radius:7px"></div>
-        <div style="overflow-x:auto"><table class="part-table" id="partTable"><thead><tr><th>Tanggal</th><th>Engine / Gate</th><th>PN / SN</th><th>Part</th><th>Temuan</th><th>Kondisi</th><th>Status</th><th>Pelapor</th></tr></thead><tbody>
-        <?php if (!$issues): ?><tr><td colspan="8">Belum ada temuan part pada Engine Scope yang dapat diakses.</td></tr><?php else: foreach ($issues as $issue): ?>
+        <h3 style="margin:0 0 4px">Cross-Engine Findings History</h3>
+        <p class="part-muted">Searching by PN shows the same part type. The same PN + SN indicates the history of the same physical unit. Data is limited to the Engine Scopes this account may access.</p>
+        <div style="margin-bottom:12px"><input id="partSearch" type="search" placeholder="Search PN, SN, part name, Engine, or finding description..." style="width:min(100%,520px);padding:10px;border:1px solid #cbd5e1;border-radius:7px"></div>
+        <div style="overflow-x:auto"><table class="part-table" id="partTable"><thead><tr><th>Date</th><th>Engine / Gate</th><th>PN / SN</th><th>Part</th><th>Finding</th><th>Condition</th><th>Status</th><th>Reported By</th></tr></thead><tbody>
+        <?php if (!$issues): ?><tr><td colspan="8">No part findings exist for the accessible Engine Scopes yet.</td></tr><?php else: foreach ($issues as $issue): ?>
         <tr><td><?= htmlspecialchars(date('d M Y', strtotime($issue['created_at']))) ?></td><td><strong><?= htmlspecialchars($issue['engine_scope']) ?></strong><br><?= htmlspecialchars($issue['company_name'] ?? '-') ?><br><span class="part-muted"><?= htmlspecialchars($issue['gate_name'] ?? 'Gate tidak tersedia') ?></span></td><td><strong><?= htmlspecialchars($issue['part_number']) ?></strong><br><span class="part-muted">SN: <?= htmlspecialchars($issue['serial_number'] ?: '-') ?></span></td><td><?= htmlspecialchars($issue['part_name']) ?></td><td><strong><?= htmlspecialchars($issue['defect_category']) ?></strong><br><?= nl2br(htmlspecialchars($issue['description'])) ?></td><td><?= htmlspecialchars($issue['part_condition']) ?></td><td><?= htmlspecialchars($issue['status']) ?></td><td><?= htmlspecialchars($issue['reported_by_name']) ?></td></tr>
         <?php endforeach; endif; ?>
         </tbody></table></div>
