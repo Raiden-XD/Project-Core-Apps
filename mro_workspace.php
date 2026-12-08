@@ -1905,6 +1905,28 @@ require_once "Partials/header.php";
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">ACTIONS — Customer</h2>
                 <small style="color:#64748b;">Klik baris tiket di bawah untuk membuka detail lengkap, diskusi, dan log aktivitasnya.</small>
+                <?php if ($is_gmf_eo): ?>
+                    <div style="margin:14px 0 8px 0; font-weight:600; color:#0f172a;">Pengajuan Tiket Baru (Customer Flow)</div>
+                <?php endif; ?>
+                <?php if ($is_gmf_eo): ?>
+                    <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap:14px; margin-bottom:18px;">
+                        <div class="card" style="margin:0; border-top:4px solid #0284c7;">
+                            <h3 style="margin-top:0;">1. PO Procurement</h3>
+                            <p style="font-size:13px; color:#475569;">Part On/Off, kondisi part (New/OHC), kontrak NTE/NPPA, dan dokumen bukti.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('PO Procurement') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan PO Procurement</a>
+                        </div>
+                        <div class="card" style="margin:0; border-top:4px solid #06b6d4;">
+                            <h3 style="margin-top:0;">2. Subcon Repair</h3>
+                            <p style="font-size:13px; color:#475569;">Identifikasi PN, rincian biaya subcon, vendor selection, dan review kontrak.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('SubCon') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Subcon Repair</a>
+                        </div>
+                        <div class="card" style="margin:0; border-top:4px solid #10b981;">
+                            <h3 style="margin-top:0;">3. Execution &amp; Finding</h3>
+                            <p style="font-size:13px; color:#475569;">Evaluasi temuan eksekusi, perubahan skenario WS/TAT/biaya, dan approval.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('Execution & Finding') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Execution &amp; Finding</a>
+                        </div>
+                    </div>
+                <?php endif; ?>
                 <div style="margin-top:14px;">
                     <?php if (empty($tickets)): ?>
                         <p style="color:#64748b;">Belum ada tiket pada engine scope ini.</p>
@@ -2001,30 +2023,11 @@ require_once "Partials/header.php";
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                     <div>
                         <h2 style="margin:0 0 4px 0;">ACTIONS — Internal (GMF EO)</h2>
-                        <small style="color:#64748b;">Pengajuan tiket baru (3 kategori) dan pengelolaan tiket internal pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
+                        <small style="color:#64748b;">Pengelolaan tiket internal pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                     </div>
                     <a href="index.php?customer_id=<?= $customer_id ?>" class="btn btn-primary">Buka Rekap Tiket Lengkap &rarr;</a>
                 </div>
 
-                <?php if ($is_gmf_eo): ?>
-                    <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap:14px; margin-bottom:18px;">
-                        <div class="card" style="margin:0; border-top:4px solid #0284c7;">
-                            <h3 style="margin-top:0;">1. PO Procurement</h3>
-                            <p style="font-size:13px; color:#475569;">Part On/Off, kondisi part (New/OHC), kontrak NTE/NPPA, dan dokumen bukti.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('PO Procurement') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan PO Procurement</a>
-                        </div>
-                        <div class="card" style="margin:0; border-top:4px solid #06b6d4;">
-                            <h3 style="margin-top:0;">2. Subcon Repair</h3>
-                            <p style="font-size:13px; color:#475569;">Identifikasi PN, rincian biaya subcon, vendor selection, dan review kontrak.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('SubCon') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Subcon Repair</a>
-                        </div>
-                        <div class="card" style="margin:0; border-top:4px solid #10b981;">
-                            <h3 style="margin-top:0;">3. Execution &amp; Finding</h3>
-                            <p style="font-size:13px; color:#475569;">Evaluasi temuan eksekusi, perubahan skenario WS/TAT/biaya, dan approval.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('Execution & Finding') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Execution &amp; Finding</a>
-                        </div>
-                    </div>
-                <?php endif; ?>
 
                 <table>
                     <thead>
