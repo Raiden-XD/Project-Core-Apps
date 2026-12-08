@@ -121,9 +121,6 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
             <a href="landing.php" class="btn" style="background:#e2e8f0; color:#0f172a;">Landing Engine Scope</a>
             <a href="<?= htmlspecialchars($export_url) ?>" class="btn" style="background:#16a34a; color:#ffffff;">Export CSV</a>
-            <?php if ($is_gmf_eo || $is_admin): ?>
-                <a href="ticket_form.php" class="btn btn-primary">+ Ajukan Tiket Baru</a>
-            <?php endif; ?>
         </div>
     </div>
 
