@@ -1,15 +1,4 @@
 <?php
-/**
- * Penyimpanan lampiran di database (tabel `uploaded_files`).
- *
- * Disk container Vercel tidak permanen dan tidak dibagi antar instance, jadi file upload tidak
- * boleh ditulis ke folder uploads/. Kolom crm_tickets.attachment_file / evidence_doc /
- * technical_attach_doc tetap berisi nama file seperti sebelumnya; isinya diambil lewat download.php
- * (yang sekaligus memeriksa hak akses, berbeda dengan folder uploads/ lama yang bisa dibuka siapa saja).
- *
- * UPLOAD_MAX_MB  batas ukuran per file (default 4). Platform Vercel membatasi badan request 4,5 MB;
- *                form tiket maupun revisi hanya membawa satu file per request.
- */
 
 function storage_max_bytes(): int
 {
@@ -65,7 +54,7 @@ function storage_save_upload(mysqli $conn, string $tmp_path, string $filename, ?
         'INSERT INTO uploaded_files (filename, mime_type, size_bytes, uploaded_by, content) VALUES (?, ?, ?, ?, ?)'
     );
     if (!$stmt) {
-        error_log('storage_save_upload prepare gagal: ' . $conn->error . ' (sudah menjalankan database/vercel_tables.sql?)');
+        error_log('storage_save_upload prepare failed: ' . $conn->error . ' (have you run database/vercel_tables.sql?)');
         fclose($fh);
         return false;
     }
@@ -82,7 +71,7 @@ function storage_save_upload(mysqli $conn, string $tmp_path, string $filename, ?
 
     $ok = $stmt->execute();
     if (!$ok) {
-        error_log('storage_save_upload gagal: ' . $stmt->error);
+        error_log('storage_save_upload failed: ' . $stmt->error);
     }
     $stmt->close();
     return $ok;
