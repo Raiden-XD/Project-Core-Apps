@@ -205,10 +205,10 @@ $calc_effective_days = function ($actual_start, $actual_end) use (
             }
         } else {
             $q->close();
-            error_log('Gagal membaca periode TAT On Hold: ' . $q->error);
+            error_log('Failed to read On Hold TAT periods: ' . $q->error);
         }
     } else {
-        error_log('Gagal menyiapkan pembacaan periode TAT On Hold: ' . $conn->error);
+        error_log('Failed to prepare reading On Hold TAT periods: ' . $conn->error);
     }
 
     return max(0, $total_days - $paused_days);
@@ -284,7 +284,7 @@ $flash_err = "";
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
-        $flash_err = "Token keamanan tidak valid. Silakan muat ulang halaman.";
+        $flash_err = "Invalid security token. Please reload the page.";
     } else {
         $form_action = $_POST['form_action'] ?? '';
 
@@ -297,14 +297,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $actual_start = $clean_date($actual_raw);
 
             if ($gate_name === '' || $plan_start === null) {
-                $flash_err = "Nama gate/pekerjaan dan tanggal Plan Start (format valid) wajib diisi.";
+                $flash_err = "Gate/work name and a valid Plan Start date are required.";
             } elseif ($actual_raw !== '' && $actual_start === null) {
-                $flash_err = "Format Actual Start tidak valid.";
+                $flash_err = "Invalid Actual Start format.";
             } elseif ($actual_start !== null && $actual_start > $today_ymd) {
-                $flash_err = "Actual Start tidak boleh di masa depan. Isi Plan Start untuk jadwal mendatang, lalu mulai gate pada harinya.";
+                $flash_err = "Actual Start cannot be in the future. Use Plan Start for future schedules, then start the gate on that day.";
             } elseif ($fetch_engine_status() !== 'Open') {
                 $blocked_status = $fetch_engine_status();
-                $flash_err = "Status mesin sedang {$blocked_status}. Gate baru tidak dapat ditambahkan sebelum status mesin kembali Open.";
+                $flash_err = "The engine status is currently {$blocked_status}. New gates cannot be added until the engine status returns to Open.";
             } else {
                 $plan_end_date = $calc_plan_end($plan_start, $plan_days);
 
@@ -320,7 +320,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($has_active) {
-                    $flash_err = "Tidak dapat memulai gate baru karena masih ada gate lain yang berstatus Active pada engine ini (pengerjaan gate tidak boleh tumpang tindih).";
+                    $flash_err = "Cannot start a new gate because another gate is still Active on this engine (gate work must not overlap).";
                 } else {
                     $g_status = ($actual_start !== null) ? 'Active' : 'Planned';
                     $act_days = ($actual_start !== null) ? $calc_running_days($actual_start) : 0;
@@ -349,13 +349,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     if (!$ok_ins) {
                         $flash_err = ($ins_errno === 1062)
-                            ? "Tidak dapat memulai gate baru: sudah ada gate Active pada engine ini (database menolak gate Active ganda)."
-                            : "Gagal menyimpan rencana gate: " . htmlspecialchars((string)$ins_err);
+                            ? "Cannot start a new gate: there is already an Active gate on this engine (the database rejects duplicate Active gates)."
+                            : "Failed to save the gate plan: " . htmlspecialchars((string)$ins_err);
                     } else {
-                        $log_txt = "Plan dibuat: {$gate_name} (Start: {$plan_start}, Selesai Plan: {$plan_end_date}, Durasi: {$plan_days} hari)"
-                                 . ($actual_start ? " & langsung dimulai pada {$actual_start}." : ".");
+                        $log_txt = "Plan created: {$gate_name} (Start: {$plan_start}, Plan End: {$plan_end_date}, Duration: {$plan_days} days)"
+                                 . ($actual_start ? " & started immediately on {$actual_start}." : ".");
                         $write_gate_log($new_tid, 'Plan Created', $log_txt);
-                        $flash_msg = "Rencana gate ditambahkan (Perkiraan selesai: <strong>" . htmlspecialchars((string)$plan_end_date) . "</strong>).";
+                        $flash_msg = "Gate plan added (Estimated finish: <strong>" . htmlspecialchars((string)$plan_end_date) . "</strong>).";
                     }
                 }
             }
@@ -367,16 +367,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $gate      = $load_gate($gid);
 
             if (!$gate) {
-                $flash_err = "Gate tidak ditemukan pada engine ini.";
+                $flash_err = "Gate not found on this engine.";
             } elseif ($gate['gate_status'] !== 'Planned') {
-                $flash_err = "Hanya gate berstatus Planned yang dapat dimulai (gate ini: " . htmlspecialchars((string)$gate['gate_status']) . ").";
+                $flash_err = "Only gates with Planned status can be started (this gate: " . htmlspecialchars((string)$gate['gate_status']) . ").";
             } elseif ($start_new === null) {
-                $flash_err = "Tanggal Actual Start wajib diisi dengan format tanggal yang valid.";
+                $flash_err = "A valid Actual Start date is required.";
             } elseif ($start_new > $today_ymd) {
-                $flash_err = "Actual Start tidak boleh di masa depan.";
+                $flash_err = "Actual Start cannot be in the future.";
             } elseif ($fetch_engine_status() !== 'Open') {
                 $blocked_status = $fetch_engine_status();
-                $flash_err = "Status mesin sedang {$blocked_status}. Gate baru tidak dapat dimulai sebelum status mesin kembali Open.";
+                $flash_err = "The engine status is currently {$blocked_status}. New gates cannot be started until the engine status returns to Open.";
             } else {
                 $chk_act = $conn->prepare("SELECT id, gate_name FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' AND id <> ? LIMIT 1");
                 $active_other = null;
@@ -388,7 +388,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 }
 
                 if ($active_other) {
-                    $flash_err = "Gate <strong>" . htmlspecialchars($active_other['gate_name']) . "</strong> masih Active. Selesaikan/tutup gate tersebut terlebih dahulu sebelum memulai gate berikutnya.";
+                    $flash_err = "Gate <strong>" . htmlspecialchars($active_other['gate_name']) . "</strong> is still Active. Complete/close that gate before starting the next one.";
                 } else {
                     $act_days = $calc_running_days($start_new);
                     $up = $conn->prepare("UPDATE engine_tat_items SET actual_start = ?, actual_days = ?, gate_status = 'Active', is_actual_locked = 0 WHERE id = ? AND customer_id = ? AND gate_status = 'Planned'");
@@ -399,13 +399,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         $changed  = ($ok_up && $up->affected_rows > 0);
                         $up->close();
                         if ($changed) {
-                            $write_gate_log($gid, 'Gate Started', "Gate diaktifkan dengan Actual Start: {$start_new} (Actual TAT mulai berjalan).");
-                            $flash_msg = "Gate dimulai. Work Center Diary untuk gate ini sekarang aktif dan Actual TAT berjalan otomatis.";
+                            $write_gate_log($gid, 'Gate Started', "Gate activated with Actual Start: {$start_new} (Actual TAT is now running).");
+                            $flash_msg = "Gate started. The Work Center Diary for this gate is now active and Actual TAT runs automatically.";
                             $selected_gate_id = $gid;
                         } else {
                             $flash_err = (!$ok_up && $up_errno === 1062)
-                                ? "Gate lain pada engine ini sudah Active (database menolak gate Active ganda). Tutup gate tersebut dulu."
-                                : "Gate tidak berubah (mungkin sudah dimulai oleh pengguna lain).";
+                                ? "Another gate on this engine is already Active (the database rejects duplicate Active gates). Close that gate first."
+                                : "The gate was not changed (it may have been started by another user).";
                         }
                     }
                 }
@@ -422,17 +422,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $g_start          = $ginfo ? $clean_date($ginfo['actual_start'] ?? '') : null;
 
             if (!$ginfo) {
-                $flash_err = "Gate tidak ditemukan.";
+                $flash_err = "Gate not found.";
             } elseif ($ginfo['gate_status'] === 'Closed') {
-                $flash_err = "Gate sudah berstatus Closed sehingga Work Center Diary tidak dapat ditambah lagi.";
+                $flash_err = "The gate is already Closed, so the Work Center Diary can no longer be added to.";
             } elseif ($ginfo['gate_status'] === 'Planned') {
-                $flash_err = "Gate belum dimulai (masih Planned). Isi Actual Start terlebih dahulu sebelum mengisi Work Center Diary.";
+                $flash_err = "The gate has not started yet (still Planned). Set Actual Start before filling the Work Center Diary.";
             } elseif ($diary_date === null) {
-                $flash_err = "Tanggal aktivitas wajib dipilih dengan format yang valid.";
+                $flash_err = "A valid activity date is required.";
             } elseif ($diary_date > $today_ymd) {
-                $flash_err = "Tanggal diary tidak boleh di masa depan.";
+                $flash_err = "The diary date cannot be in the future.";
             } elseif ($g_start !== null && $diary_date < $g_start) {
-                $flash_err = "Tanggal diary tidak boleh sebelum Actual Start gate (" . htmlspecialchars($g_start) . ").";
+                $flash_err = "The diary date cannot be before the gate Actual Start (" . htmlspecialchars($g_start) . ").";
             } else {
                 if ($is_holiday === 1) {
                     $activity_note = '';
@@ -446,12 +446,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $up->close();
                     if ($ok_d) {
                         $desc_log = $is_holiday === 1
-                            ? "Tanggal {$diary_date} ditandai sebagai Hari Libur / Kosong."
-                            : "Catatan harian tanggal {$diary_date} disimpan: " . mb_strimwidth($activity_note, 0, 120, '...');
+                            ? "{$diary_date} was marked as Holiday / Empty."
+                            : "Daily note for {$diary_date} saved: " . mb_strimwidth($activity_note, 0, 120, '...');
                         $write_gate_log($gid, 'WCD Updated', $desc_log);
-                        $flash_msg = "Work Center Diary tanggal <strong>" . htmlspecialchars($diary_date) . "</strong> berhasil disimpan.";
+                        $flash_msg = "Work Center Diary for <strong>" . htmlspecialchars($diary_date) . "</strong> saved successfully.";
                     } else {
-                        $flash_err = "Gagal menyimpan Work Center Diary.";
+                        $flash_err = "Failed to save the Work Center Diary.";
                     }
                 }
             }
@@ -466,15 +466,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $g_start          = $gate ? $clean_date($gate['actual_start'] ?? '') : null;
 
             if (!$gate || $gate['gate_status'] !== 'Active') {
-                $flash_err = "Gate tidak ditemukan atau bukan berstatus Active.";
+                $flash_err = "Gate not found or not in Active status.";
             } elseif ($g_start === null) {
-                $flash_err = "Actual Start gate ini tidak valid (data lama rusak). Perbaiki dulu lewat Koreksi Manual sebelum menutup gate.";
+                $flash_err = "This gate's Actual Start is invalid (corrupted legacy data). Fix it via Manual Correction before closing the gate.";
             } elseif ($end_date === null) {
-                $flash_err = "Format tanggal Actual End tidak valid.";
+                $flash_err = "Invalid Actual End date format.";
             } elseif ($end_date > $today_ymd) {
-                $flash_err = "Actual End tidak boleh di masa depan.";
+                $flash_err = "Actual End cannot be in the future.";
             } elseif ($end_date < $g_start) {
-                $flash_err = "Actual End tidak boleh sebelum Actual Start (" . htmlspecialchars($g_start) . ").";
+                $flash_err = "Actual End cannot be before Actual Start (" . htmlspecialchars($g_start) . ").";
             } else {
                 // TAT final dihitung sampai tanggal selesai sebenarnya (bukan sampai hari tombol ditekan),
                 // sehingga gate yang terlambat ditutup tidak membengkakkan Actual TAT.
@@ -489,11 +489,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     if ($changed) {
                         $plan_d = max(1, (int)$gate['plan_days']);
                         $var    = $final_days - $plan_d;
-                        $var_tx = $var > 0 ? "terlambat +{$var} hari dari plan" : ($var < 0 ? "lebih cepat " . abs($var) . " hari dari plan" : "tepat sesuai plan");
-                        $write_gate_log($gid, 'Gate Closed & TAT Locked', "Gate ditutup dengan Actual End {$end_date}. Actual TAT dikunci {$final_days} hari ({$var_tx}).");
-                        $flash_msg = "Gate ditutup dan Actual TAT dikunci final pada <strong>{$final_days} hari</strong> ({$var_tx}).";
+                        $var_tx = $var > 0 ? "+{$var} days late vs plan" : ($var < 0 ? abs($var) . " days earlier than plan" : "exactly on plan");
+                        $write_gate_log($gid, 'Gate Closed & TAT Locked', "Gate closed with Actual End {$end_date}. Actual TAT locked at {$final_days} days ({$var_tx}).");
+                        $flash_msg = "Gate closed and Actual TAT locked at <strong>{$final_days} days</strong> ({$var_tx}).";
                     } else {
-                        $flash_err = "Gate tidak berubah (mungkin sudah ditutup).";
+                        $flash_err = "The gate was not changed (it may already be closed).";
                     }
                 }
             }
@@ -509,13 +509,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $gate             = $load_gate($gid);
 
             if (!$gate || !in_array($gate['gate_status'], ['Active', 'Closed'], true)) {
-                $flash_err = "Hanya gate berstatus Active atau Closed yang dapat dikoreksi.";
+                $flash_err = "Only gates with Active or Closed status can be corrected.";
             } elseif ($edit_reason === '') {
-                $flash_err = "Alasan koreksi wajib diisi untuk menjaga transparansi audit log.";
+                $flash_err = "A correction reason is required to keep the audit log transparent.";
             } elseif ($new_start === null) {
-                $flash_err = "Actual Start wajib diisi dengan format tanggal yang valid.";
+                $flash_err = "A valid Actual Start date is required.";
             } elseif ($new_start > $today_ymd) {
-                $flash_err = "Actual Start tidak boleh di masa depan.";
+                $flash_err = "Actual Start cannot be in the future.";
             } else {
                 $is_closed_gate = ($gate['gate_status'] === 'Closed');
                 $old_start = $clean_date($gate['actual_start'] ?? '');
@@ -525,11 +525,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if ($is_closed_gate) {
                     if ($new_end === null) {
-                        $err_c = "Actual End wajib diisi (format valid) untuk gate yang sudah Closed.";
+                        $err_c = "A valid Actual End date is required for a Closed gate.";
                     } elseif ($new_end > $today_ymd) {
-                        $err_c = "Actual End tidak boleh di masa depan.";
+                        $err_c = "Actual End cannot be in the future.";
                     } elseif ($new_end < $new_start) {
-                        $err_c = "Actual End tidak boleh sebelum Actual Start.";
+                        $err_c = "Actual End cannot be before Actual Start.";
                     }
                 }
 
@@ -555,12 +555,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if ($ok_c) {
                             $old_s_tx = $old_start ?: '-';
                             $detail = $is_closed_gate
-                                ? "Koreksi manual Actual: Start ({$old_s_tx} -> {$new_start}), End (" . ($old_end ?: '-') . " -> {$new_end}), Actual TAT ({$old_days} hari -> {$new_days} hari)."
-                                : "Koreksi manual Actual Start ({$old_s_tx} -> {$new_start}); Actual TAT berjalan dihitung ulang menjadi {$new_days} hari.";
+                                ? "Manual Actual correction: Start ({$old_s_tx} -> {$new_start}), End (" . ($old_end ?: '-') . " -> {$new_end}), Actual TAT ({$old_days} days -> {$new_days} days)."
+                                : "Manual Actual Start correction ({$old_s_tx} -> {$new_start}); running Actual TAT recalculated to {$new_days} days.";
                             $write_gate_log($gid, 'Manual Actual Correction', $detail, $edit_reason);
-                            $flash_msg = "Koreksi tersimpan: Actual TAT sekarang <strong>{$new_days} hari</strong> dan tercatat di Audit Log.";
+                            $flash_msg = "Correction saved: Actual TAT is now <strong>{$new_days} days</strong> and recorded in the Audit Log.";
                         } else {
-                            $flash_err = "Gagal menyimpan koreksi.";
+                            $flash_err = "Failed to save the correction.";
                         }
                     }
                 }
@@ -570,41 +570,41 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } elseif ($form_action === 'request_engine_reopen' && $is_gmf_eo) {
             $reason = trim((string)($_POST['reopen_reason'] ?? ''));
             if ($reason === '' || strlen($reason) < 10) {
-                $flash_err = 'Alasan pembukaan kembali wajib diisi minimal 10 karakter.';
+                $flash_err = 'A reopen reason of at least 10 characters is required.';
             } elseif (!eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope)) {
-                $flash_err = 'Anda tidak memiliki assignment untuk engine ini.';
+                $flash_err = 'You do not have an assignment for this engine.';
             } else {
                 $conn->begin_transaction();
                 try {
                     $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
-                    if (!$lock_engine) throw new Exception('Gagal memeriksa status mesin.');
+                    if (!$lock_engine) throw new Exception('Failed to check the engine status.');
                     $lock_engine->bind_param('is', $customer_id, $engine_scope);
                     $lock_engine->execute();
                     $engine_row = $lock_engine->get_result()->fetch_assoc();
                     $lock_engine->close();
                     if (!$engine_row || trim((string)$engine_row['engine_status']) !== 'Closed') {
-                        throw new Exception('Pengajuan hanya dapat dibuat ketika status mesin masih Closed.');
+                        throw new Exception('A request can only be created while the engine status is still Closed.');
                     }
 
                     $pending = $conn->prepare("SELECT id FROM engine_reopen_requests WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND overall_status = 'Pending' LIMIT 1 FOR UPDATE");
-                    if (!$pending) throw new Exception('Gagal memeriksa pengajuan sebelumnya.');
+                    if (!$pending) throw new Exception('Failed to check previous requests.');
                     $pending->bind_param('is', $customer_id, $engine_scope);
                     $pending->execute();
                     $has_pending = $pending->get_result()->fetch_assoc();
                     $pending->close();
-                    if ($has_pending) throw new Exception('Masih ada pengajuan pembukaan kembali yang menunggu persetujuan.');
+                    if ($has_pending) throw new Exception('There is still a reopen request awaiting approval.');
 
                     $insert = $conn->prepare("INSERT INTO engine_reopen_requests
                         (customer_id, engine_scope, requested_by_user_id, requested_by_name, request_reason, gmf_approval_status, customer_approval_status, overall_status)
                         VALUES (?, ?, ?, ?, ?, 'Pending', 'Pending', 'Pending')");
-                    if (!$insert) throw new Exception('Gagal menyiapkan pengajuan pembukaan kembali.');
+                    if (!$insert) throw new Exception('Failed to prepare the reopen request.');
                     $requester_id = (int)$user['id'];
                     $requester_name = $actor_label;
                     $insert->bind_param('isiss', $customer_id, $engine_scope, $requester_id, $requester_name, $reason);
-                    if (!$insert->execute()) throw new Exception('Pengajuan gagal disimpan: ' . $insert->error);
+                    if (!$insert->execute()) throw new Exception('Failed to save the request: ' . $insert->error);
                     $insert->close();
                     $conn->commit();
-                    $flash_msg = 'Pengajuan pembukaan kembali mesin berhasil dibuat. Status tetap <strong>Closed</strong> sampai persetujuan GMF dan Customer PIC lengkap.';
+                    $flash_msg = 'Engine reopen request created successfully. The status remains <strong>Closed</strong> until both GMF and Customer PIC approvals are complete.';
                 } catch (Throwable $e) {
                     $conn->rollback();
                     $flash_err = htmlspecialchars($e->getMessage());
@@ -617,32 +617,32 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $decision = trim((string)($_POST['reopen_decision'] ?? ''));
             $review_note = trim((string)($_POST['reopen_review_note'] ?? ''));
             if ($request_id <= 0 || !in_array($decision, ['Approved', 'Rejected'], true)) {
-                $flash_err = 'Data persetujuan tidak valid.';
+                $flash_err = 'Invalid approval data.';
             } else {
                 $conn->begin_transaction();
                 try {
                     $rq = $conn->prepare("SELECT * FROM engine_reopen_requests WHERE id = ? AND customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
-                    if (!$rq) throw new Exception('Gagal mengambil data pengajuan.');
+                    if (!$rq) throw new Exception('Failed to load the request data.');
                     $rq->bind_param('iis', $request_id, $customer_id, $engine_scope);
                     $rq->execute();
                     $request = $rq->get_result()->fetch_assoc();
                     $rq->close();
-                    if (!$request || $request['overall_status'] !== 'Pending') throw new Exception('Pengajuan tidak ditemukan atau sudah diproses.');
+                    if (!$request || $request['overall_status'] !== 'Pending') throw new Exception('Request not found or already processed.');
 
                     $reviewer_id = (int)$user['id'];
                     $reviewer_name = $actor_label;
                     $side = '';
                     if (in_array($role, ['admin', 'gmf_staff'], true)) {
-                        if ($reviewer_id === (int)$request['requested_by_user_id']) throw new Exception('Pengaju tidak boleh menyetujui pengajuannya sendiri pada sisi GMF.');
-                        if ($role === 'gmf_staff' && !eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope)) throw new Exception('Anda tidak memiliki assignment untuk meninjau engine ini.');
-                        if ($request['gmf_approval_status'] !== 'Pending') throw new Exception('Persetujuan GMF sudah diberikan sebelumnya.');
+                        if ($reviewer_id === (int)$request['requested_by_user_id']) throw new Exception('The requester cannot approve their own request on the GMF side.');
+                        if ($role === 'gmf_staff' && !eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope)) throw new Exception('You do not have an assignment to review this engine.');
+                        if ($request['gmf_approval_status'] !== 'Pending') throw new Exception('GMF approval has already been given.');
                         $side = 'gmf';
                     } elseif ($role === 'customer') {
-                        if (!$customer_pic_can_access_engine()) throw new Exception('Customer PIC ini tidak memiliki akses ke engine tersebut.');
-                        if ($request['customer_approval_status'] !== 'Pending') throw new Exception('Persetujuan Customer PIC sudah diberikan sebelumnya.');
+                        if (!$customer_pic_can_access_engine()) throw new Exception('This Customer PIC does not have access to that engine.');
+                        if ($request['customer_approval_status'] !== 'Pending') throw new Exception('Customer PIC approval has already been given.');
                         $side = 'customer';
                     } else {
-                        throw new Exception('Role Anda tidak memiliki hak untuk menyetujui pengajuan ini.');
+                        throw new Exception('Your role is not allowed to approve this request.');
                     }
 
                     $gmf_status = (string)$request['gmf_approval_status'];
@@ -658,35 +658,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     } else {
                         $up_req = $conn->prepare("UPDATE engine_reopen_requests SET customer_approval_status = ?, customer_approved_by_user_id = ?, customer_approved_by_name = ?, customer_approval_note = ?, customer_approved_at = NOW(), overall_status = ? WHERE id = ? AND overall_status = 'Pending'");
                     }
-                    if (!$up_req) throw new Exception('Gagal menyiapkan penyimpanan persetujuan.');
+                    if (!$up_req) throw new Exception('Failed to prepare saving the approval.');
                     $up_req->bind_param('sisssi', $decision, $reviewer_id, $reviewer_name, $review_note, $overall_status, $request_id);
-                    if (!$up_req->execute() || $up_req->affected_rows !== 1) throw new Exception('Persetujuan gagal disimpan. Muat ulang halaman dan coba kembali.');
+                    if (!$up_req->execute() || $up_req->affected_rows !== 1) throw new Exception('Failed to save the approval. Reload the page and try again.');
                     $up_req->close();
 
                     if ($overall_status === 'Approved') {
                         $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
-                        if (!$lock_engine) throw new Exception('Gagal memeriksa status mesin.');
+                        if (!$lock_engine) throw new Exception('Failed to check the engine status.');
                         $lock_engine->bind_param('is', $customer_id, $engine_scope);
                         $lock_engine->execute();
                         $engine_row = $lock_engine->get_result()->fetch_assoc();
                         $lock_engine->close();
-                        if (!$engine_row || trim((string)$engine_row['engine_status']) !== 'Closed') throw new Exception('Status mesin sudah berubah. Pembukaan kembali dibatalkan.');
+                        if (!$engine_row || trim((string)$engine_row['engine_status']) !== 'Closed') throw new Exception('The engine status has changed. The reopen was cancelled.');
 
                         $open_engine = $conn->prepare("UPDATE engine_projects SET engine_status = 'Open' WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND engine_status = 'Closed'");
-                        if (!$open_engine) throw new Exception('Gagal menyiapkan pembukaan mesin.');
+                        if (!$open_engine) throw new Exception('Failed to prepare reopening the engine.');
                         $open_engine->bind_param('is', $customer_id, $engine_scope);
-                        if (!$open_engine->execute() || $open_engine->affected_rows !== 1) throw new Exception('Status mesin gagal dibuka kembali.');
+                        if (!$open_engine->execute() || $open_engine->affected_rows !== 1) throw new Exception('Failed to reopen the engine.');
                         $open_engine->close();
-                        $write_engine_status_log('Closed', 'Open', 'Pembukaan kembali disetujui GMF dan Customer PIC. Pengajuan #' . $request_id . '. Alasan: ' . $request['request_reason']);
+                        $write_engine_status_log('Closed', 'Open', 'Reopen approved by GMF and Customer PIC. Request #' . $request_id . '. Reason: ' . $request['request_reason']);
                     }
 
                     $conn->commit();
                     if ($overall_status === 'Approved') {
-                        $flash_msg = 'Pengajuan disetujui GMF dan Customer PIC. Status mesin sekarang <strong>Open</strong>.';
+                        $flash_msg = 'Request approved by GMF and Customer PIC. The engine status is now <strong>Open</strong>.';
                     } elseif ($overall_status === 'Rejected') {
-                        $flash_msg = 'Pengajuan ditolak. Status mesin tetap <strong>Closed</strong>.';
+                        $flash_msg = 'Request rejected. The engine status remains <strong>Closed</strong>.';
                     } else {
-                        $flash_msg = 'Persetujuan berhasil disimpan. Pengajuan masih menunggu persetujuan pihak lainnya; status mesin tetap <strong>Closed</strong>.';
+                        $flash_msg = 'Approval saved. The request is still awaiting the other party\'s approval; the engine status remains <strong>Closed</strong>.';
                     }
                 } catch (Throwable $e) {
                     $conn->rollback();
@@ -704,11 +704,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $block_msg = '';
 
             if ($new_status === '') {
-                $block_msg = 'Pilihan status mesin tidak valid.';
+                $block_msg = 'Invalid engine status selection.';
             } elseif ($old_status === 'Closed' && $new_status !== 'Closed') {
-                $block_msg = 'Mesin berstatus Closed terkunci. Untuk mengubahnya menjadi Open, wajib melalui pengajuan pembukaan kembali dan persetujuan GMF serta Customer PIC.';
+                $block_msg = 'A Closed engine is locked. To change it to Open, a reopen request approved by both GMF and the Customer PIC is required.';
             } elseif ($new_status !== $old_status && $reason === '') {
-                $block_msg = 'Alasan perubahan status wajib diisi.';
+                $block_msg = 'A reason for the status change is required.';
             }
 
             if ($block_msg === '' && $new_status === 'Closed') {
@@ -729,7 +729,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $qt2->close();
                 }
                 if ($open_gates > 0 || $open_tk > 0) {
-                    $block_msg = "Mesin belum bisa di-Closed: masih ada <strong>{$open_gates}</strong> gate belum Closed dan <strong>{$open_tk}</strong> tiket belum Approved.";
+                    $block_msg = "The engine cannot be Closed yet: <strong>{$open_gates}</strong> gate(s) are not Closed and <strong>{$open_tk}</strong> ticket(s) are not Approved.";
                 }
             }
 
@@ -745,11 +745,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         ON DUPLICATE KEY UPDATE engine_status = engine_projects.engine_status
                     ");
                     if (!$ensure) {
-                        throw new Exception('Gagal menyiapkan status engine: ' . $conn->error);
+                        throw new Exception('Failed to prepare the engine status: ' . $conn->error);
                     }
                     $ensure->bind_param('is', $customer_id, $engine_scope);
                     if (!$ensure->execute()) {
-                        throw new Exception('Gagal memastikan record engine: ' . $ensure->error);
+                        throw new Exception('Failed to ensure the engine record: ' . $ensure->error);
                     }
                     $ensure->close();
 
@@ -760,21 +760,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         LIMIT 1 FOR UPDATE
                     ");
                     if (!$lock) {
-                        throw new Exception('Gagal mengunci status engine: ' . $conn->error);
+                        throw new Exception('Failed to lock the engine status: ' . $conn->error);
                     }
                     $lock->bind_param('is', $customer_id, $engine_scope);
                     if (!$lock->execute()) {
-                        throw new Exception('Gagal membaca status engine: ' . $lock->error);
+                        throw new Exception('Failed to read the engine status: ' . $lock->error);
                     }
                     $locked_row = $lock->get_result()->fetch_assoc();
                     $lock->close();
                     $locked_status = trim((string)($locked_row['engine_status'] ?? 'Open'));
 
                     if ($locked_status !== $old_status) {
-                        throw new Exception('Status engine sudah berubah oleh pengguna lain. Muat ulang halaman sebelum mencoba lagi.');
+                        throw new Exception('The engine status was changed by another user. Reload the page before trying again.');
                     }
                     if ($locked_status === 'Closed' && $new_status !== 'Closed') {
-                        throw new Exception('Engine Closed hanya dapat dibuka melalui persetujuan GMF dan Customer PIC.');
+                        throw new Exception('A Closed engine can only be reopened through GMF and Customer PIC approval.');
                     }
 
                     $up_ep = $conn->prepare("
@@ -783,11 +783,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                     ");
                     if (!$up_ep) {
-                        throw new Exception('Gagal menyiapkan pembaruan status: ' . $conn->error);
+                        throw new Exception('Failed to prepare the status update: ' . $conn->error);
                     }
                     $up_ep->bind_param('sis', $new_status, $customer_id, $engine_scope);
                     if (!$up_ep->execute()) {
-                        throw new Exception('Gagal memperbarui status engine: ' . $up_ep->error);
+                        throw new Exception('Failed to update the engine status: ' . $up_ep->error);
                     }
                     $up_ep->close();
 
@@ -802,7 +802,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             LIMIT 1 FOR UPDATE
                         ");
                         if (!$open_hold) {
-                            throw new Exception('Gagal memeriksa periode Hold: ' . $conn->error);
+                            throw new Exception('Failed to check the Hold period: ' . $conn->error);
                         }
                         $open_hold->bind_param('is', $customer_id, $engine_scope);
                         $open_hold->execute();
@@ -816,12 +816,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 VALUES (?, ?, CURDATE(), ?, ?, ?)
                             ");
                             if (!$hold) {
-                                throw new Exception('Gagal menyiapkan pencatatan Hold: ' . $conn->error);
+                                throw new Exception('Failed to prepare recording the Hold: ' . $conn->error);
                             }
                             $uid = (int)($user['id'] ?? 0);
                             $hold->bind_param('issis', $customer_id, $engine_scope, $reason, $uid, $actor_label);
                             if (!$hold->execute()) {
-                                throw new Exception('Gagal mencatat periode Hold: ' . $hold->error);
+                                throw new Exception('Failed to record the Hold period: ' . $hold->error);
                             }
                             $hold->close();
                         }
@@ -836,7 +836,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             LIMIT 1 FOR UPDATE
                         ");
                         if (!$open_hold) {
-                            throw new Exception('Gagal membaca periode Hold: ' . $conn->error);
+                            throw new Exception('Failed to read the Hold period: ' . $conn->error);
                         }
                         $open_hold->bind_param('is', $customer_id, $engine_scope);
                         $open_hold->execute();
@@ -849,15 +849,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             $hold = $conn->prepare("
                                 INSERT INTO engine_tat_hold_periods
                                     (customer_id, engine_scope, hold_started_on, hold_reason, held_by_user_id, held_by_name)
-                                VALUES (?, ?, CURDATE(), 'Periode Hold lama belum tercatat', ?, ?)
+                                VALUES (?, ?, CURDATE(), 'Earlier Hold period was not recorded', ?, ?)
                             ");
                             if (!$hold) {
-                                throw new Exception('Gagal membuat catatan Hold lama: ' . $conn->error);
+                                throw new Exception('Failed to create the earlier Hold record: ' . $conn->error);
                             }
                             $uid = (int)($user['id'] ?? 0);
                             $hold->bind_param('isis', $customer_id, $engine_scope, $uid, $actor_label);
                             if (!$hold->execute()) {
-                                throw new Exception('Gagal membuat catatan Hold lama: ' . $hold->error);
+                                throw new Exception('Failed to create the earlier Hold record: ' . $hold->error);
                             }
                             $hold_id = (int)$hold->insert_id;
                             $hold->close();
@@ -875,30 +875,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             WHERE id = ? AND resumed_on IS NULL
                         ");
                         if (!$resume) {
-                            throw new Exception('Gagal menyiapkan Resume TAT: ' . $conn->error);
+                            throw new Exception('Failed to prepare Resume TAT: ' . $conn->error);
                         }
                         $uid = (int)($user['id'] ?? 0);
                         $resume->bind_param('sisi', $reason, $uid, $actor_label, $hold_id);
                         if (!$resume->execute()) {
-                            throw new Exception('Gagal menyimpan Resume TAT: ' . $resume->error);
+                            throw new Exception('Failed to save Resume TAT: ' . $resume->error);
                         }
                         $resume->close();
                     }
 
                     $conn->commit();
                     $write_engine_status_log($old_status, $new_status, $reason);
-                    $flash_msg = 'Status engine diperbarui menjadi <strong>' . htmlspecialchars($new_status) . '</strong>.';
+                    $flash_msg = 'Engine status updated to <strong>' . htmlspecialchars($new_status) . '</strong>.';
                     if ($new_status === 'On Hold') {
-                        $flash_msg .= ' Perhitungan Actual TAT seluruh gate aktif sekarang dihentikan sementara.';
+                        $flash_msg .= ' Actual TAT calculation for all active gates is now paused.';
                     } elseif ($old_status === 'On Hold' && $new_status === 'Open') {
-                        $flash_msg .= ' Perhitungan Actual TAT dilanjutkan dari akumulasi sebelumnya; hari selama Hold tidak dihitung.';
+                        $flash_msg .= ' Actual TAT calculation resumes from the previous accumulation; days during Hold are not counted.';
                     }
                 } catch (Throwable $e) {
                     $conn->rollback();
                     $flash_err = htmlspecialchars($e->getMessage());
                 }
             } else {
-                $flash_msg = 'Status engine tidak berubah.';
+                $flash_msg = 'The engine status was not changed.';
             }
         }
     }
@@ -1147,7 +1147,7 @@ require_once "Partials/header.php";
             </div>
         </div>
 
-        <a href="landing.php" class="ws-nav-link" style="color:#0284c7; font-weight:600;">&larr; Kembali ke Container</a>
+        <a href="landing.php" class="ws-nav-link" style="color:#0284c7; font-weight:600;">&larr; Back to Container</a>
 
         <div class="ws-nav-group">STATUS</div>
         <a href="<?= $base_ws_url ?>&tab=tat_items" class="ws-nav-link <?= $active_tab === 'tat_items' ? 'active' : '' ?>">
@@ -1196,35 +1196,35 @@ require_once "Partials/header.php";
             }
             ?>
             <div class="card">
-                <h2 style="margin:0 0 4px 0;">STATUS — TAT Items (Sinkron Gate &amp; WCD)</h2>
+                <h2 style="margin:0 0 4px 0;">STATUS — TAT Items (Synced with Gate &amp; WCD)</h2>
                 <small style="color:#64748b;">
-                    <strong style="color:#f97316;">Bar Oranye = Planning TAT</strong> | <strong style="color:#0284c7;">Bar Biru = Actual TAT</strong> | <strong style="color:#7c3aed;">Bar Ungu = Additional TAT</strong> (mulai tanggal Ticket disetujui Customer).
-                    Actual TAT berjalan selama gate berstatus <em>Active</em>, berhenti selama Engine <em>On Hold</em>, dan dikunci saat gate ditutup.
+                    <strong style="color:#f97316;">Orange Bar = Planning TAT</strong> | <strong style="color:#0284c7;">Blue Bar = Actual TAT</strong> | <strong style="color:#7c3aed;">Purple Bar = Additional TAT</strong> (starts on the date the Ticket is approved by the Customer).
+                    Actual TAT runs while the gate is <em>Active</em>, pauses while the Engine is <em>On Hold</em>, and is locked when the gate is closed.
                 </small>
                 <?php if ($engine_status === 'On Hold'): ?>
                     <div style="margin-top:10px;padding:10px 12px;border:1px solid #fcd34d;background:#fffbeb;color:#92400e;border-radius:7px;font-size:12px;">
-                        <strong>Engine sedang On Hold.</strong> Perhitungan Actual TAT seluruh gate pada engine ini sedang dijeda. TAT akan dilanjutkan ketika status mesin kembali Open.
+                        <strong>The engine is currently On Hold.</strong> Actual TAT calculation for all gates on this engine is paused. TAT will resume when the engine status returns to Open.
                     </div>
                 <?php endif; ?>
 
                 <div class="kpi-grid" style="margin-top:14px;">
                     <div class="kpi-box">
-                        <div class="kpi-label">Total Plan TAT (<?= count($tat_gates) ?> gate)</div>
-                        <div class="kpi-value"><?= $sum_plan ?> hari</div>
+                        <div class="kpi-label">Total Plan TAT (<?= count($tat_gates) ?> gates)</div>
+                        <div class="kpi-value"><?= $sum_plan ?> days</div>
                     </div>
                     <div class="kpi-box">
-                        <div class="kpi-label">Tambahan TAT Approved (tiket)</div>
-                        <div class="kpi-value">+<?= $sum_add_tat ?> hari</div>
+                        <div class="kpi-label">Approved Additional TAT (tickets)</div>
+                        <div class="kpi-value">+<?= $sum_add_tat ?> days</div>
                     </div>
                     <div class="kpi-box">
                         <div class="kpi-label">Revised Plan (Plan + Approved)</div>
-                        <div class="kpi-value"><?= $sum_revised_plan ?> hari</div>
+                        <div class="kpi-value"><?= $sum_revised_plan ?> days</div>
                     </div>
                     <div class="kpi-box">
-                        <div class="kpi-label">Actual TAT (<?= $sum_closed ?>/<?= count($tat_gates) ?> gate Closed)</div>
+                        <div class="kpi-label">Actual TAT (<?= $sum_closed ?>/<?= count($tat_gates) ?> gates Closed)</div>
                         <?php $rev_var = $sum_actual - $sum_revised_plan; ?>
                         <div class="kpi-value">
-                            <?= $sum_actual ?> hari
+                            <?= $sum_actual ?> days
                             <?php if ($sum_revised_plan > 0 && $sum_actual > 0): ?>
                                 <small style="font-size:12px; color:<?= $rev_var > 0 ? '#dc2626' : '#16a34a' ?>;">
                                     (<?= $rev_var > 0 ? '+' : '' ?><?= $rev_var ?> vs revised plan)
@@ -1235,7 +1235,7 @@ require_once "Partials/header.php";
                 </div>
 
                 <?php if (empty($tat_gates)): ?>
-                    <p style="margin-top:14px; color:#64748b;">Belum ada perencanaan gate pada engine scope ini.</p>
+                    <p style="margin-top:14px; color:#64748b;">No gate planning exists for this engine scope yet.</p>
                 <?php else: ?>
                     <?php foreach ($tat_gates as $g): ?>
                         <?php
@@ -1294,38 +1294,38 @@ require_once "Partials/header.php";
                                     </span>
                                 </div>
                                 <small style="color:#64748b; display:block; margin-top:4px;">
-                                    Plan: <strong><?= htmlspecialchars($p_start) ?></strong> s/d <strong><?= htmlspecialchars($p_end) ?></strong><br>
+                                    Plan: <strong><?= htmlspecialchars($p_start) ?></strong> to <strong><?= htmlspecialchars($p_end) ?></strong><br>
                                     Actual Start:
                                     <?php if (!empty($g['actual_start_invalid'])): ?>
-                                        <strong style="color:#b91c1c;">TIDAK VALID &mdash; perlu koreksi</strong>
+                                        <strong style="color:#b91c1c;">INVALID &mdash; needs correction</strong>
                                     <?php else: ?>
-                                        <strong><?= htmlspecialchars($g['actual_start'] ?: 'Belum dimulai') ?></strong>
+                                        <strong><?= htmlspecialchars($g['actual_start'] ?: 'Not started') ?></strong>
                                     <?php endif; ?>
                                     <?php if ($a_end): ?> &nbsp;|&nbsp; Actual End: <strong><?= htmlspecialchars($a_end) ?></strong><?php endif; ?>
-                                    <?php if ($late_start > 0): ?><br><span style="color:#b45309; font-weight:600;">Terlambat mulai <?= $late_start ?> hari dari Plan Start</span><?php endif; ?>
+                                    <?php if ($late_start > 0): ?><br><span style="color:#b45309; font-weight:600;">Started <?= $late_start ?> days late vs Plan Start</span><?php endif; ?>
                                 </small>
 
                                 <div style="margin-top:8px; padding:8px 10px; border:1px solid #dbeafe; background:#eff6ff; border-radius:7px; font-size:12px;">
-                                    <strong>Ticket pada Gate ini:</strong> <?= count($gate_tickets) ?>
-                                    <span style="margin-left:10px;"><strong>Approved Additional TAT:</strong> +<?= $gate_approved_add_tat ?> hari</span>
+                                    <strong>Tickets on this Gate:</strong> <?= count($gate_tickets) ?>
+                                    <span style="margin-left:10px;"><strong>Approved Additional TAT:</strong> +<?= $gate_approved_add_tat ?> days</span>
                                     <?php if (!empty($gate_tickets)): ?>
                                         <ul style="margin:6px 0 0 17px; padding:0;">
                                             <?php foreach ($gate_tickets as $gate_ticket): ?>
                                                 <li style="margin:3px 0;">
                                                     <strong><?= htmlspecialchars($gate_ticket['ticket_number'] ?? ('Ticket #' . (int)$gate_ticket['id'])) ?></strong>
                                                     — <?= htmlspecialchars($gate_ticket['subject'] ?? '-') ?>
-                                                    <span style="color:#475569;">(<?= htmlspecialchars($gate_ticket['flow_stage'] ?? '-') ?>; +<?= (int)($gate_ticket['additional_tat_days'] ?? 0) ?> hari)</span>
+                                                    <span style="color:#475569;">(<?= htmlspecialchars($gate_ticket['flow_stage'] ?? '-') ?>; +<?= (int)($gate_ticket['additional_tat_days'] ?? 0) ?> days)</span>
                                                 </li>
                                             <?php endforeach; ?>
                                         </ul>
                                     <?php else: ?>
-                                        <div style="margin-top:4px; color:#64748b;">Belum ada Ticket yang terhubung ke Gate ini.</div>
+                                        <div style="margin-top:4px; color:#64748b;">No Ticket is linked to this Gate yet.</div>
                                     <?php endif; ?>
                                 </div>
 
                                 <div style="margin-top:8px; display:flex; gap:6px; flex-wrap:wrap;">
                                     <a href="<?= $base_ws_url ?>&tab=work_center_diary&gate_id=<?= $gid ?>" class="btn btn-primary" style="font-size:11px; padding:4px 8px;">
-                                        Buka WCD &amp; Logs &rarr;
+                                        Open WCD &amp; Logs &rarr;
                                     </a>
                                 </div>
 
@@ -1335,7 +1335,7 @@ require_once "Partials/header.php";
                                         <input type="hidden" name="form_action" value="start_gate">
                                         <input type="hidden" name="tat_item_id" value="<?= $gid ?>">
                                         <input type="date" name="actual_start" value="<?= $today_ymd ?>" max="<?= $today_ymd ?>" required style="font-size:11px; padding:4px; margin:0; width:auto;">
-                                        <button type="submit" class="btn btn-approve" style="font-size:11px; padding:4px 8px;">Mulai Gate</button>
+                                        <button type="submit" class="btn btn-approve" style="font-size:11px; padding:4px 8px;">Start Gate</button>
                                     </form>
                                 <?php endif; ?>
                             </div>
@@ -1345,22 +1345,22 @@ require_once "Partials/header.php";
                                 <div class="bar-line">
                                     <span style="width:65px; color:#c2410c; font-weight:600;">Planned:</span>
                                     <span class="bar-orange" style="width:<?= max(4, $p_pct) ?>%;"></span>
-                                    <strong><?= $p_days ?> hari</strong>
-                                    <small style="color:#64748b;">(Selesai: <?= htmlspecialchars($p_end) ?>)</small>
+                                    <strong><?= $p_days ?> days</strong>
+                                    <small style="color:#64748b;">(End: <?= htmlspecialchars($p_end) ?>)</small>
                                 </div>
                                 <?php foreach ($gate_add_bars as $ab): ?>
                                     <div class="bar-line">
                                         <span style="width:65px; color:#7c3aed; font-weight:600;">Add. TAT:</span>
                                         <?php if ($ab['off'] > 0): ?><span class="bar-spacer" style="width:<?= (int)$ab['off'] ?>%;"></span><?php endif; ?>
                                         <span class="bar-purple" style="width:<?= (int)$ab['w'] ?>%;"></span>
-                                        <strong>+<?= (int)$ab['days'] ?> hari</strong>
+                                        <strong>+<?= (int)$ab['days'] ?> days</strong>
                                     </div>
                                     <div class="bar-note">
                                         <?= htmlspecialchars($ab['ticket']) ?>
                                         <?php if ($ab['start'] !== ''): ?>
-                                            &middot; Mulai: <?= htmlspecialchars($ab['start']) ?> &middot; Selesai: <?= htmlspecialchars((string)$ab['end']) ?>
+                                            &middot; Start: <?= htmlspecialchars($ab['start']) ?> &middot; End: <?= htmlspecialchars((string)$ab['end']) ?>
                                         <?php else: ?>
-                                            &middot; tanggal Customer Approved tidak tercatat
+                                            &middot; Customer Approved date not recorded
                                         <?php endif; ?>
                                     </div>
                                 <?php endforeach; ?>
@@ -1368,26 +1368,26 @@ require_once "Partials/header.php";
                                     <span style="width:65px; color:#0369a1; font-weight:600;">Actual:</span>
                                     <?php if ($a_days > 0): ?>
                                         <span class="bar-blue" style="width:<?= max(4, $a_pct) ?>%;"></span>
-                                        <strong><?= $a_days ?> hari</strong>
+                                        <strong><?= $a_days ?> days</strong>
                                         <?php if ($gstatus === 'Active'): ?>
-                                            <small style="color:#0284c7;">(Berjalan)</small>
+                                            <small style="color:#0284c7;">(Running)</small>
                                         <?php elseif ($gstatus === 'Closed'): ?>
-                                            <small style="color:#166534;">(Terkunci)</small>
+                                            <small style="color:#166534;">(Locked)</small>
                                         <?php endif; ?>
                                         <?php if ($over_plan_end > 0): ?>
-                                            <small style="color:#dc2626; font-weight:600;">(melewati Plan End <?= $over_plan_end ?> hr)</small>
+                                            <small style="color:#dc2626; font-weight:600;">(<?= $over_plan_end ?> days past Plan End)</small>
                                         <?php endif; ?>
                                         <?php if ($gstatus === 'Closed' && $variance < 0): ?>
-                                            <small style="color:#16a34a; font-weight:600;">(<?= abs($variance) ?> hr lebih cepat dari plan)</small>
+                                            <small style="color:#16a34a; font-weight:600;">(<?= abs($variance) ?> days ahead of plan)</small>
                                         <?php endif; ?>
                                         <?php if ($variance > 0): ?>
-                                            <small style="color:#dc2626; font-weight:600;">(+<?= $variance ?> hr dari plan)</small>
+                                            <small style="color:#dc2626; font-weight:600;">(+<?= $variance ?> days vs plan)</small>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <?php if (!empty($g['actual_start_invalid'])): ?>
-                                            <small style="color:#b91c1c;">Actual Start rusak &mdash; buka WCD &amp; Logs &rarr; Koreksi Manual</small>
+                                            <small style="color:#b91c1c;">Actual Start is corrupted &mdash; open WCD &amp; Logs &rarr; Manual Correction</small>
                                         <?php else: ?>
-                                            <small style="color:#94a3b8;">Menunggu gate dimulai</small>
+                                            <small style="color:#94a3b8;">Waiting for the gate to start</small>
                                         <?php endif; ?>
                                     <?php endif; ?>
                                 </div>
@@ -1401,30 +1401,30 @@ require_once "Partials/header.php";
                     <form method="POST" style="margin-top:16px; background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0;">
                         <?= csrf_field() ?>
                         <input type="hidden" name="form_action" value="add_gate_plan">
-                        <strong style="font-size:13px; display:block; margin-bottom:8px;">+ Input Perencanaan Gate (TAT Item)</strong>
+                        <strong style="font-size:13px; display:block; margin-bottom:8px;">+ Add Gate Planning (TAT Item)</strong>
                         <div class="grid" style="grid-template-columns: 2fr 1fr 1fr 1fr 1fr; gap:8px;">
                             <div>
-                                <label style="font-size:11px;">Nama Gate / Pekerjaan</label>
-                                <input type="text" name="gate_name" required placeholder="Contoh: Gate 1 — Disassembly">
+                                <label style="font-size:11px;">Gate / Work Name</label>
+                                <input type="text" name="gate_name" required placeholder="e.g. Gate 1 — Disassembly">
                             </div>
                             <div>
                                 <label style="font-size:11px;">Plan Start</label>
                                 <input type="date" id="plan_start_input" name="plan_start" required onchange="updatePlanEndPreview()">
                             </div>
                             <div>
-                                <label style="font-size:11px;">Plan TAT (Hari)</label>
+                                <label style="font-size:11px;">Plan TAT (Days)</label>
                                 <input type="number" id="plan_days_input" name="plan_days" min="1" value="5" required oninput="updatePlanEndPreview()">
                             </div>
                             <div>
-                                <label style="font-size:11px;">Est. Selesai Plan</label>
+                                <label style="font-size:11px;">Est. Plan End</label>
                                 <input type="text" id="plan_end_preview" readonly value="-" style="background:#e2e8f0; font-weight:600;">
                             </div>
                             <div>
-                                <label style="font-size:11px;">Actual Start (Opsional)</label>
+                                <label style="font-size:11px;">Actual Start (Optional)</label>
                                 <input type="date" name="actual_start" max="<?= $today_ymd ?>">
                             </div>
                         </div>
-                        <button type="submit" class="btn btn-primary" style="margin-top:8px; font-size:12px;">Simpan Perencanaan Gate</button>
+                        <button type="submit" class="btn btn-primary" style="margin-top:8px; font-size:12px;">Save Gate Planning</button>
                     </form>
                 <?php endif; ?>
             </div>
@@ -1435,8 +1435,8 @@ require_once "Partials/header.php";
             $overview_closed = 0;
             $overview_active = 0;
             $overview_planned = 0;
-            $overview_active_name = 'Belum ada Gate aktif';
-            $overview_next_name = 'Tidak ada Gate berikutnya';
+            $overview_active_name = 'No active Gate';
+            $overview_next_name = 'No next Gate';
             foreach ($tat_gates as $og) {
                 $os = (string)($og['gate_status'] ?? 'Planned');
                 if ($os === 'Closed') {
@@ -1446,7 +1446,7 @@ require_once "Partials/header.php";
                     $overview_active_name = (string)$og['gate_name'];
                 } else {
                     $overview_planned++;
-                    if ($overview_next_name === 'Tidak ada Gate berikutnya') {
+                    if ($overview_next_name === 'No next Gate') {
                         $overview_next_name = (string)$og['gate_name'];
                     }
                 }
@@ -1488,32 +1488,32 @@ require_once "Partials/header.php";
             <div class="card eo-overview-wrap">
                 <div>
                     <h2 style="margin:0 0 3px;">ENGINE OVERVIEW</h2>
-                    <small style="color:#64748b;">Setiap container mewakili satu Gate pada Engine Scope ini. Klik Gate untuk melihat detail; Work Daily hanya dapat diinput pada Gate yang sedang Active.</small>
+                    <small style="color:#64748b;">Each container represents one Gate in this Engine Scope. Click a Gate to see its details; Work Daily can only be entered on a Gate that is Active.</small>
                 </div>
 
                 <div class="eo-summary-strip">
                     <div class="eo-summary-line">
                         <span><strong>Customer:</strong> <?= htmlspecialchars($company_name) ?></span>
                         <span><strong>Engine Scope:</strong> <?= htmlspecialchars($engine_scope) ?></span>
-                        <span><strong>Status Engine:</strong> <strong style="color:<?= $status_color ?>;"><?= htmlspecialchars($engine_status_label) ?></strong></span>
+                        <span><strong>Engine Status:</strong> <strong style="color:<?= $status_color ?>;"><?= htmlspecialchars($engine_status_label) ?></strong></span>
                     </div>
                     <div class="eo-summary-line">
-                        <span><strong>Gate Aktif:</strong> <?= htmlspecialchars($active_gate_label) ?></span>
-                        <span><strong>Gate Selesai:</strong> <?= $overview_closed ?>/<?= $overview_total ?></span>
-                        <span><strong>Gate Planned:</strong> <?= $overview_planned ?></span>
-                        <span><strong>Progres:</strong> <?= $overview_progress ?>%</span>
+                        <span><strong>Active Gate:</strong> <?= htmlspecialchars($active_gate_label) ?></span>
+                        <span><strong>Gates Completed:</strong> <?= $overview_closed ?>/<?= $overview_total ?></span>
+                        <span><strong>Planned Gates:</strong> <?= $overview_planned ?></span>
+                        <span><strong>Progress:</strong> <?= $overview_progress ?>%</span>
                     </div>
                     <div class="eo-progress-bar"><span style="width:<?= $overview_progress ?>%;"></span></div>
                 </div>
 
                 <div class="eo-progress-head">
-                    <div class="eo-progress-title">PROGRES ENGINE (<?= $overview_total ?> GATE)</div>
-                    <div class="eo-progress-count">Selesai <?= $overview_closed ?> · Berjalan <?= $overview_active ?> · Menunggu <?= $overview_planned ?></div>
+                    <div class="eo-progress-title">ENGINE PROGRESS (<?= $overview_total ?> GATES)</div>
+                    <div class="eo-progress-count">Completed <?= $overview_closed ?> · In Progress <?= $overview_active ?> · Waiting <?= $overview_planned ?></div>
                 </div>
 
                 <?php if (empty($tat_gates)): ?>
                     <div style="padding:18px; border:1px dashed #cbd5e1; border-radius:8px; color:#64748b; background:#f8fafc;">
-                        Belum ada Gate untuk Engine Scope ini. Buat tahapan terlebih dahulu melalui menu <strong>TAT Items</strong>.
+                        There are no Gates for this Engine Scope yet. Create the stages first via the <strong>TAT Items</strong> menu.
                     </div>
                 <?php else: ?>
                     <div class="eo-gate-grid">
@@ -1529,17 +1529,17 @@ require_once "Partials/header.php";
                             $status_label = $gstatus === 'Closed' ? 'DONE' : ($gstatus === 'Active' ? 'IN PROGRESS' : 'PENDING');
                             $date_line = $gstatus === 'Planned'
                                 ? ('Target: ' . ($g['plan_end_date'] ?? '-'))
-                                : (($g['actual_start'] ?? null) ? date('d M Y', strtotime($g['actual_start'])) . ' - ' . (($gstatus === 'Closed' && !empty($g['actual_end'])) ? date('d M Y', strtotime($g['actual_end'])) : 'Berjalan') : 'Actual Start belum diisi');
+                                : (($g['actual_start'] ?? null) ? date('d M Y', strtotime($g['actual_start'])) . ' - ' . (($gstatus === 'Closed' && !empty($g['actual_end'])) ? date('d M Y', strtotime($g['actual_end'])) : 'In Progress') : 'Actual Start belum diisi');
                             ?>
-                            <a href="<?= htmlspecialchars($g_url) ?>" class="eo-gate-link" aria-label="<?= $is_sel ? 'Tutup detail' : 'Buka detail' ?> <?= htmlspecialchars($g['gate_name']) ?>">
+                            <a href="<?= htmlspecialchars($g_url) ?>" class="eo-gate-link" aria-label="<?= $is_sel ? 'Close details' : 'Open details' ?> <?= htmlspecialchars($g['gate_name']) ?>">
                                 <div class="eo-gate-card <?= $is_sel ? 'is-selected' : '' ?>">
                                     <div class="eo-gate-name"><?= htmlspecialchars($g['gate_name']) ?></div>
                                     <span class="eo-gate-status <?= $status_class ?>"><?= $status_label ?></span>
                                     <div class="eo-gate-meta"><?= htmlspecialchars($date_line) ?></div>
-                                    <div class="eo-gate-meta">Plan: <?= (int)$g['plan_days'] ?> hari · Actual: <?= (int)$g['actual_days'] ?> hari</div>
-                                    <div class="eo-gate-meta">Work Daily: <?= count($entries) ?> catatan</div>
+                                    <div class="eo-gate-meta">Plan: <?= (int)$g['plan_days'] ?> days · Actual: <?= (int)$g['actual_days'] ?> days</div>
+                                    <div class="eo-gate-meta">Work Daily: <?= count($entries) ?> notes</div>
                                     <div class="eo-gate-action">
-                                        <?= $gstatus === 'Active' ? 'Klik untuk input Work Daily →' : ($gstatus === 'Closed' ? 'Klik untuk melihat riwayat →' : 'Klik untuk melihat rencana →') ?>
+                                        <?= $gstatus === 'Active' ? 'Click to enter Work Daily →' : ($gstatus === 'Closed' ? 'Click to view history →' : 'Click to view plan →') ?>
                                     </div>
                                 </div>
                             </a>
@@ -1568,80 +1568,80 @@ require_once "Partials/header.php";
                 <div class="card" style="border-top:4px solid #0284c7;">
                     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
                         <div>
-                            <h3 style="margin:0;">Detail Tahap &amp; Work Daily — <?= htmlspecialchars($selected_gate['gate_name']) ?></h3>
+                            <h3 style="margin:0;">Stage Details &amp; Work Daily — <?= htmlspecialchars($selected_gate['gate_name']) ?></h3>
                             <small style="color:#64748b;">
-                                Status Gate: <strong><?= htmlspecialchars($sg_status) ?></strong> |
-                                Plan: <strong><?= (int)$selected_gate['plan_days'] ?> hari</strong> (<?= htmlspecialchars((string)$selected_gate['plan_start']) ?> s/d <?= htmlspecialchars((string)($selected_gate['plan_end_date'] ?? '-')) ?>) |
-                                Actual: <strong><?= (int)$selected_gate['actual_days'] ?> hari</strong> (Start: <?= htmlspecialchars($selected_gate['actual_start'] ?: '-') ?>)
+                                Gate Status: <strong><?= htmlspecialchars($sg_status) ?></strong> |
+                                Plan: <strong><?= (int)$selected_gate['plan_days'] ?> days</strong> (<?= htmlspecialchars((string)$selected_gate['plan_start']) ?> to <?= htmlspecialchars((string)($selected_gate['plan_end_date'] ?? '-')) ?>) |
+                                Actual: <strong><?= (int)$selected_gate['actual_days'] ?> days</strong> (Start: <?= htmlspecialchars($selected_gate['actual_start'] ?: '-') ?>)
                             </small>
                         </div>
 
                         <?php if ($can_edit && $sg_status === 'Active'): ?>
-                            <form method="POST" onsubmit="return confirm('Tutup gate ini dan kunci durasi Actual TAT final?');">
+                            <form method="POST" onsubmit="return confirm('Close this gate and lock the final Actual TAT duration?');">
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="form_action" value="close_gate">
                                 <input type="hidden" name="tat_item_id" value="<?= $sg_id ?>">
-                                <label style="font-size:11px; display:inline-block; margin-right:6px;">Actual End (tanggal selesai sebenarnya)</label>
+                                <label style="font-size:11px; display:inline-block; margin-right:6px;">Actual End (actual completion date)</label>
                                 <input type="date" name="actual_end" value="<?= $today_ymd ?>" max="<?= $today_ymd ?>"
                                        <?php if (!empty($selected_gate['actual_start'])): ?>min="<?= htmlspecialchars($selected_gate['actual_start']) ?>"<?php endif; ?>
                                        required style="width:auto; margin:0 8px 0 0; font-size:12px;">
-                                <button type="submit" class="btn btn-approve" style="font-size:12px;">&#10003; Tutup / Selesaikan Gate (Kunci Actual TAT)</button>
+                                <button type="submit" class="btn btn-approve" style="font-size:12px;">&#10003; Close / Complete Gate (Lock Actual TAT)</button>
                             </form>
                         <?php endif; ?>
                     </div>
 
                     <?php if ($can_edit && $sg_status === 'Planned'): ?>
                         <div style="background:#fef3c7; padding:12px; border-radius:8px; margin-bottom:14px;">
-                            <strong style="font-size:13px;">Gate ini belum dimulai.</strong> Masukkan tanggal <em>Actual Start</em> untuk mengaktifkan gate dan mulai mengisi Work Center Diary:
+                            <strong style="font-size:13px;">This gate has not started yet.</strong> Enter the <em>Actual Start</em> date to activate the gate and start filling the Work Center Diary:
                             <form method="POST" style="margin-top:8px; display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
                                 <?= csrf_field() ?>
                                 <input type="hidden" name="form_action" value="start_gate">
                                 <input type="hidden" name="tat_item_id" value="<?= $sg_id ?>">
                                 <input type="date" name="actual_start" value="<?= $today_ymd ?>" max="<?= $today_ymd ?>" required style="width:auto; margin:0;">
-                                <button type="submit" class="btn btn-primary" style="font-size:12px;">Mulai Gate Sekarang</button>
+                                <button type="submit" class="btn btn-primary" style="font-size:12px;">Start Gate Now</button>
                             </form>
                         </div>
                     <?php elseif ($can_edit && $sg_status === 'Active'): ?>
                         <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
-                            <a href="part_issues.php?customer_id=<?= (int)$customer_id ?>&engine=<?= urlencode($engine_scope) ?>&gate_id=<?= $sg_id ?>" class="btn btn-primary" style="font-size:12px; text-decoration:none;">+ Catat / Telusuri Temuan Part</a>
+                            <a href="part_issues.php?customer_id=<?= (int)$customer_id ?>&engine=<?= urlencode($engine_scope) ?>&gate_id=<?= $sg_id ?>" class="btn btn-primary" style="font-size:12px; text-decoration:none;">+ Record / Track Part Findings</a>
                         </div>
                         <form method="POST" style="background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0; margin-bottom:14px;">
                             <?= csrf_field() ?>
                             <input type="hidden" name="form_action" value="save_gate_diary">
                             <input type="hidden" name="tat_item_id" value="<?= $sg_id ?>">
-                            <strong style="font-size:13px; display:block; margin-bottom:8px;">Input Work Daily — Aktivitas Pengerjaan Hari Ini</strong>
+                            <strong style="font-size:13px; display:block; margin-bottom:8px;">Enter Work Daily — Today's Work Activity</strong>
                             <div class="grid" style="grid-template-columns: 160px 1fr 150px; gap:10px; align-items:end;">
                                 <div>
-                                    <label style="font-size:12px;">Tanggal</label>
+                                    <label style="font-size:12px;">Date</label>
                                     <input type="date" name="diary_date" value="<?= $today_ymd ?>" max="<?= $today_ymd ?>" required>
                                 </div>
                                 <div>
-                                    <label style="font-size:12px;">Uraian Aktivitas Hari Ini</label>
-                                    <input type="text" name="activity_note" placeholder="Uraian pekerjaan yang dilakukan pada tanggal tersebut...">
+                                    <label style="font-size:12px;">Today's Activity Description</label>
+                                    <input type="text" name="activity_note" placeholder="Description of the work done on that date...">
                                 </div>
                                 <div>
                                     <label style="font-size:12px; display:flex; align-items:center; gap:6px; margin-bottom:8px;">
-                                        <input type="checkbox" name="is_holiday" value="1" style="width:auto; margin:0;"> Hari Libur / Kosong
+                                        <input type="checkbox" name="is_holiday" value="1" style="width:auto; margin:0;"> Holiday / Empty
                                     </label>
-                                    <button type="submit" class="btn btn-primary" style="width:100%; font-size:12px;">Simpan Catatan</button>
+                                    <button type="submit" class="btn btn-primary" style="width:100%; font-size:12px;">Save Note</button>
                                 </div>
                             </div>
                         </form>
                     <?php endif; ?>
 
-                    <h4 style="margin:10px 0 6px 0;">Riwayat Work Daily pada Tahap Ini</h4>
+                    <h4 style="margin:10px 0 6px 0;">Work Daily History for This Stage</h4>
                     <table>
                         <thead>
                             <tr>
-                                <th style="width:140px;">Tanggal</th>
-                                <th style="width:110px;">Hari</th>
-                                <th>Uraian Pekerjaan</th>
-                                <th style="width:180px;">Diisi Oleh</th>
+                                <th style="width:140px;">Date</th>
+                                <th style="width:110px;">Day</th>
+                                <th>Work Description</th>
+                                <th style="width:180px;">Entered By</th>
                             </tr>
                         </thead>
                         <tbody>
                             <?php if (empty($sg_entries)): ?>
-                                <tr><td colspan="4">Belum ada entri Work Center Diary pada gate ini.</td></tr>
+                                <tr><td colspan="4">No Work Center Diary entries exist for this gate yet.</td></tr>
                             <?php else: ?>
                                 <?php foreach ($sg_entries as $ent): ?>
                                     <?php
@@ -1653,7 +1653,7 @@ require_once "Partials/header.php";
                                         <td><?= htmlspecialchars($d_name) ?></td>
                                         <td>
                                             <?php if ($is_hol): ?>
-                                                <em>— Hari Libur / Kosong —</em>
+                                                <em>— Holiday / Empty —</em>
                                             <?php else: ?>
                                                 <?= nl2br(htmlspecialchars($ent['activity_note'] ?? '')) ?>
                                             <?php endif; ?>
@@ -1668,7 +1668,7 @@ require_once "Partials/header.php";
                     <?php if ($can_edit && $sg_status !== 'Planned'): ?>
                         <details style="margin-top:16px; background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:10px 12px;">
                             <summary style="cursor:pointer; font-size:13px; font-weight:600; color:#92400e;">
-                                Koreksi Manual Actual Start / Actual TAT (Wajib Alasan &amp; Tercatat di Audit Log)
+                                Manual Correction of Actual Start / Actual TAT (Reason Required &amp; Recorded in the Audit Log)
                             </summary>
                             <form method="POST" style="margin-top:10px;">
                                 <?= csrf_field() ?>
@@ -1681,24 +1681,24 @@ require_once "Partials/header.php";
                                         <input type="date" name="new_actual_start" value="<?= htmlspecialchars($selected_gate['actual_start'] ?? '') ?>" max="<?= $today_ymd ?>" required>
                                     </div>
                                     <div>
-                                        <label style="font-size:11px;">Actual End <?= $sg_closed ? '' : '(gate masih berjalan)' ?></label>
+                                        <label style="font-size:11px;">Actual End <?= $sg_closed ? '' : '(gate still running)' ?></label>
                                         <input type="date" name="new_actual_end" value="<?= htmlspecialchars($selected_gate['actual_end'] ?? '') ?>" max="<?= $today_ymd ?>"
                                                <?= $sg_closed ? 'required' : 'disabled' ?>>
                                     </div>
                                     <div>
-                                        <label style="font-size:11px;">Alasan Koreksi (Wajib)</label>
-                                        <input type="text" name="edit_reason" required placeholder="Jelaskan alasan penyesuaian manual...">
+                                        <label style="font-size:11px;">Correction Reason (Required)</label>
+                                        <input type="text" name="edit_reason" required placeholder="Explain the reason for the manual adjustment...">
                                     </div>
                                 </div>
-                                <small style="display:block; margin-top:6px; color:#92400e;">Actual TAT dihitung otomatis dari tanggal di atas (hari mulai = hari ke-1), jadi tidak bisa lagi diisi angka sembarang.</small>
-                                <button type="submit" class="btn btn-primary" style="margin-top:8px; font-size:12px;">Simpan Koreksi &amp; Catat Log</button>
+                                <small style="display:block; margin-top:6px; color:#92400e;">Actual TAT is calculated automatically from the dates above (start day = day 1), so arbitrary numbers can no longer be entered.</small>
+                                <button type="submit" class="btn btn-primary" style="margin-top:8px; font-size:12px;">Save Correction &amp; Log</button>
                             </form>
                         </details>
                     <?php endif; ?>
 
-                    <h4 style="margin:18px 0 6px 0;">Logs / Audit Trail Gate (<?= count($sg_logs) ?>)</h4>
+                    <h4 style="margin:18px 0 6px 0;">Gate Logs / Audit Trail (<?= count($sg_logs) ?>)</h4>
                     <?php if (empty($sg_logs)): ?>
-                        <p style="font-size:13px; color:#64748b; margin:0;">Belum ada log tercatat untuk gate ini.</p>
+                        <p style="font-size:13px; color:#64748b; margin:0;">No logs have been recorded for this gate yet.</p>
                     <?php else: ?>
                         <ul style="padding-left:18px; margin:0; font-size:13px;">
                             <?php foreach ($sg_logs as $gl): ?>
@@ -1706,7 +1706,7 @@ require_once "Partials/header.php";
                                     <strong>[<?= htmlspecialchars($gl['action_type']) ?>]</strong>
                                     <?= htmlspecialchars($gl['detail_note']) ?>
                                     <?php if (!empty($gl['reason_note'])): ?>
-                                        <br><span style="color:#b45309;"><strong>Alasan:</strong> <?= htmlspecialchars($gl['reason_note']) ?></span>
+                                        <br><span style="color:#b45309;"><strong>Reason:</strong> <?= htmlspecialchars($gl['reason_note']) ?></span>
                                     <?php endif; ?>
                                     <br><small style="color:#64748b;"><?= htmlspecialchars($gl['actor_name']) ?> &bull; <?= htmlspecialchars($gl['created_at']) ?></small>
                                 </li>
@@ -1733,34 +1733,34 @@ require_once "Partials/header.php";
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
                     <div>
                         <h2 style="margin:0 0 4px 0;">STATUS — Project Management</h2>
-                        <small style="color:#64748b;">Ringkasan kendali proyek MRO pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
+                        <small style="color:#64748b;">MRO project control summary for engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                     </div>
                     <?php if ($can_edit && $engine_status !== 'Closed'): ?>
                         <form method="POST" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap;">
                             <?= csrf_field() ?>
                             <input type="hidden" name="form_action" value="toggle_engine_status">
                             <select name="engine_status" style="width:auto; margin:0; font-size:12px;" required>
-                                <option value="Open" <?= $engine_status === 'Open' ? 'selected' : '' ?>>Status Mesin: Open</option>
-                                <option value="On Hold" <?= $engine_status === 'On Hold' ? 'selected' : '' ?>>Status Mesin: On Hold</option>
-                                <option value="Closed">Status Mesin: Closed</option>
+                                <option value="Open" <?= $engine_status === 'Open' ? 'selected' : '' ?>>Engine Status: Open</option>
+                                <option value="On Hold" <?= $engine_status === 'On Hold' ? 'selected' : '' ?>>Engine Status: On Hold</option>
+                                <option value="Closed">Engine Status: Closed</option>
                             </select>
-                            <input type="text" name="engine_status_reason" required maxlength="500" placeholder="Alasan perubahan status" style="width:210px; margin:0; font-size:12px;">
-                            <button type="submit" class="btn btn-primary" style="font-size:12px;">Update Status Mesin</button>
+                            <input type="text" name="engine_status_reason" required maxlength="500" placeholder="Reason for the status change" style="width:210px; margin:0; font-size:12px;">
+                            <button type="submit" class="btn btn-primary" style="font-size:12px;">Update Engine Status</button>
                         </form>
                     <?php elseif ($engine_status === 'Closed'): ?>
-                        <span class="badge" style="background:#e2e8f0;color:#334155;padding:9px 12px;">Status Closed terkunci</span>
+                        <span class="badge" style="background:#e2e8f0;color:#334155;padding:9px 12px;">Closed status is locked</span>
                     <?php endif; ?>
                 </div>
 
                 <?php if ($engine_status === 'Closed'): ?>
                     <div style="margin-top:14px; padding:14px; border:1px solid #cbd5e1; border-radius:9px; background:#f8fafc;">
-                        <h3 style="margin:0 0 8px; font-size:15px;">Pengajuan Pembukaan Kembali Mesin</h3>
-                        <p style="font-size:12px;color:#475569;margin:0 0 12px;">Mesin Closed tidak dapat dibuka langsung. Perubahan menjadi Open hanya dilakukan setelah persetujuan GMF dan Customer PIC.</p>
+                        <h3 style="margin:0 0 8px; font-size:15px;">Engine Reopen Request</h3>
+                        <p style="font-size:12px;color:#475569;margin:0 0 12px;">A Closed engine cannot be reopened directly. It can only change to Open after GMF and Customer PIC approval.</p>
                         <?php if ($engine_reopen_request && $engine_reopen_request['overall_status'] === 'Pending'): ?>
                             <div style="padding:10px;background:#fff;border:1px solid #e2e8f0;border-radius:7px;margin-bottom:10px;font-size:12px;">
-                                <strong>Pengajuan #<?= (int)$engine_reopen_request['id'] ?> sedang diproses</strong><br>
-                                Alasan: <?= nl2br(htmlspecialchars($engine_reopen_request['request_reason'])) ?><br>
-                                Pengaju: <?= htmlspecialchars($engine_reopen_request['requested_by_name']) ?><br>
+                                <strong>Request #<?= (int)$engine_reopen_request['id'] ?> is in progress</strong><br>
+                                Reason: <?= nl2br(htmlspecialchars($engine_reopen_request['request_reason'])) ?><br>
+                                Requested by: <?= htmlspecialchars($engine_reopen_request['requested_by_name']) ?><br>
                                 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
                                     <span class="badge">GMF: <?= htmlspecialchars($engine_reopen_request['gmf_approval_status']) ?></span>
                                     <span class="badge">Customer PIC: <?= htmlspecialchars($engine_reopen_request['customer_approval_status']) ?></span>
@@ -1771,9 +1771,9 @@ require_once "Partials/header.php";
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="review_engine_reopen">
                                     <input type="hidden" name="reopen_request_id" value="<?= (int)$engine_reopen_request['id'] ?>">
-                                    <input type="text" name="reopen_review_note" maxlength="500" placeholder="Catatan pemeriksaan GMF (opsional)" style="min-width:230px;flex:1;margin:0;">
-                                    <button class="btn btn-primary" name="reopen_decision" value="Approved" type="submit">Setujui GMF</button>
-                                    <button class="btn" name="reopen_decision" value="Rejected" type="submit" style="background:#fee2e2;color:#991b1b;">Tolak GMF</button>
+                                    <input type="text" name="reopen_review_note" maxlength="500" placeholder="GMF review note (optional)" style="min-width:230px;flex:1;margin:0;">
+                                    <button class="btn btn-primary" name="reopen_decision" value="Approved" type="submit">Approve (GMF)</button>
+                                    <button class="btn" name="reopen_decision" value="Rejected" type="submit" style="background:#fee2e2;color:#991b1b;">Reject (GMF)</button>
                                 </form>
                             <?php endif; ?>
                             <?php if ($is_customer && $customer_pic_engine_access && $engine_reopen_request['customer_approval_status'] === 'Pending'): ?>
@@ -1781,25 +1781,25 @@ require_once "Partials/header.php";
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="review_engine_reopen">
                                     <input type="hidden" name="reopen_request_id" value="<?= (int)$engine_reopen_request['id'] ?>">
-                                    <input type="text" name="reopen_review_note" maxlength="500" placeholder="Catatan Customer PIC (opsional)" style="min-width:230px;flex:1;margin:0;">
-                                    <button class="btn btn-primary" name="reopen_decision" value="Approved" type="submit">Setujui Customer</button>
-                                    <button class="btn" name="reopen_decision" value="Rejected" type="submit" style="background:#fee2e2;color:#991b1b;">Tolak Customer</button>
+                                    <input type="text" name="reopen_review_note" maxlength="500" placeholder="Customer PIC note (optional)" style="min-width:230px;flex:1;margin:0;">
+                                    <button class="btn btn-primary" name="reopen_decision" value="Approved" type="submit">Approve (Customer)</button>
+                                    <button class="btn" name="reopen_decision" value="Rejected" type="submit" style="background:#fee2e2;color:#991b1b;">Reject (Customer)</button>
                                 </form>
                             <?php endif; ?>
-                            <small style="color:#92400e;">Status mesin tetap Closed sampai kedua persetujuan diberikan.</small>
+                            <small style="color:#92400e;">The engine status remains Closed until both approvals are given.</small>
                         <?php else: ?>
                             <?php if ($engine_reopen_request && $engine_reopen_request['overall_status'] === 'Rejected'): ?>
-                                <div style="font-size:12px;color:#991b1b;margin-bottom:9px;">Pengajuan terakhir ditolak. Mesin tetap Closed. EO dapat mengajukan kembali dengan alasan baru.</div>
+                                <div style="font-size:12px;color:#991b1b;margin-bottom:9px;">The last request was rejected. The engine remains Closed. The EO may submit a new request with a new reason.</div>
                             <?php endif; ?>
                             <?php if ($is_gmf_eo): ?>
                                 <form method="POST" style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;">
                                     <?= csrf_field() ?>
                                     <input type="hidden" name="form_action" value="request_engine_reopen">
-                                    <textarea name="reopen_reason" required minlength="10" maxlength="1000" rows="2" placeholder="Jelaskan alasan mesin perlu dibuka kembali (minimal 10 karakter)" style="flex:1;min-width:260px;margin:0;"></textarea>
-                                    <button type="submit" class="btn btn-primary">Ajukan Reopen Mesin</button>
+                                    <textarea name="reopen_reason" required minlength="10" maxlength="1000" rows="2" placeholder="Explain why the engine needs to be reopened (minimum 10 characters)" style="flex:1;min-width:260px;margin:0;"></textarea>
+                                    <button type="submit" class="btn btn-primary">Request Engine Reopen</button>
                                 </form>
                             <?php else: ?>
-                                <small style="color:#64748b;">Menunggu EO mengajukan pembukaan kembali mesin.</small>
+                                <small style="color:#64748b;">Waiting for the EO to request the engine reopen.</small>
                             <?php endif; ?>
                         <?php endif; ?>
                     </div>
@@ -1807,19 +1807,19 @@ require_once "Partials/header.php";
 
                 <div class="kpi-grid" style="margin-top:14px;">
                     <div class="kpi-box">
-                        <div class="kpi-label">Status Pekerjaan Mesin</div>
+                        <div class="kpi-label">Engine Work Status</div>
                         <div class="kpi-value"><?= htmlspecialchars($engine_status) ?></div>
                     </div>
                     <div class="kpi-box">
-                        <div class="kpi-label">Total Tiket / Item</div>
+                        <div class="kpi-label">Total Tickets / Items</div>
                         <div class="kpi-value"><?= count($tickets) ?> <small style="font-size:12px; font-weight:normal;">(<?= $approved_c ?> Approved)</small></div>
                     </div>
                     <div class="kpi-box">
-                        <div class="kpi-label">Akumulasi Tambahan TAT</div>
-                        <div class="kpi-value">+<?= $total_tat ?> hari</div>
+                        <div class="kpi-label">Accumulated Additional TAT</div>
+                        <div class="kpi-value">+<?= $total_tat ?> days</div>
                     </div>
                     <div class="kpi-box">
-                        <div class="kpi-label">Akumulasi Estimasi Biaya</div>
+                        <div class="kpi-label">Accumulated Estimated Cost</div>
                         <div class="kpi-value">$<?= number_format($total_cost, 2) ?></div>
                     </div>
                 </div>
@@ -1828,11 +1828,11 @@ require_once "Partials/header.php";
         <?php elseif ($active_tab === 'llp_replacement'): ?>
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">STATUS — LLP Replacement</h2>
-                <small style="color:#64748b;">Daftar komponen / part penggantian pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
+                <small style="color:#64748b;">List of replacement components / parts on engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                 <table style="margin-top:14px;">
                     <thead>
                         <tr>
-                            <th>No. Tiket</th>
+                            <th>Ticket No.</th>
                             <th>Part Number (PN)</th>
                             <th>Serial Number (SN)</th>
                             <th>On / Off</th>
@@ -1858,7 +1858,7 @@ require_once "Partials/header.php";
                             <?php endif; ?>
                         <?php endforeach; ?>
                         <?php if (!$has_llp): ?>
-                            <tr><td colspan="7">Belum ada data penggantian part / LLP pada engine scope ini.</td></tr>
+                            <tr><td colspan="7">No part / LLP replacement data exists for this engine scope yet.</td></tr>
                         <?php endif; ?>
                     </tbody>
                 </table>
@@ -1867,13 +1867,13 @@ require_once "Partials/header.php";
         <?php elseif ($active_tab === 'workscope'): ?>
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">STATUS — Workscope</h2>
-                <small style="color:#64748b;">Daftar cakupan pekerjaan, subcon repair, dan temuan eksekusi pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
+                <small style="color:#64748b;">List of work scope, subcon repair, and execution findings on engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                 <table style="margin-top:14px;">
                     <thead>
                         <tr>
-                            <th>No. Tiket</th>
-                            <th>Kategori</th>
-                            <th>Subject &amp; Uraian Workscope</th>
+                            <th>Ticket No.</th>
+                            <th>Category</th>
+                            <th>Subject &amp; Workscope Description</th>
                             <th>Vendor / Scenario</th>
                             <th>Est. Cost &amp; TAT</th>
                             <th>Status</th>
@@ -1881,7 +1881,7 @@ require_once "Partials/header.php";
                     </thead>
                     <tbody>
                         <?php if (empty($tickets)): ?>
-                            <tr><td colspan="6">Belum ada item workscope pada engine scope ini.</td></tr>
+                            <tr><td colspan="6">No workscope items exist for this engine scope yet.</td></tr>
                         <?php else: ?>
                             <?php foreach ($tickets as $tk): ?>
                                 <tr>
@@ -1892,7 +1892,7 @@ require_once "Partials/header.php";
                                         <small><?= nl2br(htmlspecialchars($tk['description'])) ?></small>
                                     </td>
                                     <td><?= htmlspecialchars($tk['vendor_name'] ?: ($tk['change_scenario'] ?: '-')) ?></td>
-                                    <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?><br><small>+<?= (int)$tk['additional_tat_days'] ?> hari</small></td>
+                                    <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?><br><small>+<?= (int)$tk['additional_tat_days'] ?> days</small></td>
                                     <td><span class="badge"><?= htmlspecialchars($tk['flow_stage']) ?></span></td>
                                 </tr>
                             <?php endforeach; ?>
@@ -1904,32 +1904,32 @@ require_once "Partials/header.php";
         <?php elseif ($active_tab === 'action_customer'): ?>
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">ACTIONS — Customer</h2>
-                <small style="color:#64748b;">Klik baris tiket di bawah untuk membuka detail lengkap, diskusi, dan log aktivitasnya.</small>
+                <small style="color:#64748b;">Click a ticket row below to open its full details, discussion, and activity log.</small>
                 <?php if ($is_gmf_eo): ?>
-                    <div style="margin:14px 0 8px 0; font-weight:600; color:#0f172a;">Pengajuan Tiket Baru (Customer Flow)</div>
+                    <div style="margin:14px 0 8px 0; font-weight:600; color:#0f172a;">Create New Ticket (Customer Flow)</div>
                 <?php endif; ?>
                 <?php if ($is_gmf_eo): ?>
                     <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap:14px; margin-bottom:18px;">
                         <div class="card" style="margin:0; border-top:4px solid #0284c7;">
                             <h3 style="margin-top:0;">1. PO Procurement</h3>
-                            <p style="font-size:13px; color:#475569;">Part On/Off, kondisi part (New/OHC), kontrak NTE/NPPA, dan dokumen bukti.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('PO Procurement') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan PO Procurement</a>
+                            <p style="font-size:13px; color:#475569;">Part On/Off, part condition (New/OHC), NTE/NPPA contract, and supporting documents.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('PO Procurement') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit PO Procurement</a>
                         </div>
                         <div class="card" style="margin:0; border-top:4px solid #06b6d4;">
                             <h3 style="margin-top:0;">2. Subcon Repair</h3>
-                            <p style="font-size:13px; color:#475569;">Identifikasi PN, rincian biaya subcon, vendor selection, dan review kontrak.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('SubCon') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Subcon Repair</a>
+                            <p style="font-size:13px; color:#475569;">PN identification, subcon cost breakdown, vendor selection, and contract review.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('SubCon') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit Subcon Repair</a>
                         </div>
                         <div class="card" style="margin:0; border-top:4px solid #10b981;">
                             <h3 style="margin-top:0;">3. Execution &amp; Finding</h3>
-                            <p style="font-size:13px; color:#475569;">Evaluasi temuan eksekusi, perubahan skenario WS/TAT/biaya, dan approval.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('Execution & Finding') ?>" class="btn btn-primary" style="font-size:12px;">+ Ajukan Execution &amp; Finding</a>
+                            <p style="font-size:13px; color:#475569;">Execution finding evaluation, WS/TAT/cost scenario changes, and approval.</p>
+                            <a href="ticket_form.php?category=<?= urlencode('Execution & Finding') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit Execution &amp; Finding</a>
                         </div>
                     </div>
                 <?php endif; ?>
                 <div style="margin-top:14px;">
                     <?php if (empty($tickets)): ?>
-                        <p style="color:#64748b;">Belum ada tiket pada engine scope ini.</p>
+                        <p style="color:#64748b;">No tickets exist for this engine scope yet.</p>
                     <?php else: ?>
                         <?php foreach ($tickets as $tk): ?>
                             <?php
@@ -1951,23 +1951,23 @@ require_once "Partials/header.php";
                                         <span class="badge" style="margin-left:6px;"><?= htmlspecialchars($tk['category']) ?></span>
                                     </div>
                                     <div style="display:flex; align-items:center; gap:8px;">
-                                        <span style="font-size:12px; color:#475569;">$<?= number_format((float)$tk['estimated_cost'], 2) ?> | +<?= (int)$tk['additional_tat_days'] ?> hr</span>
+                                        <span style="font-size:12px; color:#475569;">$<?= number_format((float)$tk['estimated_cost'], 2) ?> | +<?= (int)$tk['additional_tat_days'] ?> days</span>
                                         <span class="badge" style="<?= $st_badge ?>"><?= htmlspecialchars($st) ?></span>
                                     </div>
                                 </div>
 
                                 <div id="cust-drawer-<?= $tid ?>" class="ticket-detail-drawer" onclick="event.stopPropagation();">
                                     <div style="font-size:13px; margin-bottom:10px;">
-                                        <strong>Detail Teknis &amp; Deskripsi:</strong><br>
+                                        <strong>Technical Details &amp; Description:</strong><br>
                                         <small>PN: <?= htmlspecialchars($tk['part_number'] ?: '-') ?> | SN: <?= htmlspecialchars($tk['serial_number'] ?: '-') ?> | PIC: <?= htmlspecialchars($tk['pic_name'] ?: '-') ?></small>
                                         <p style="margin:6px 0; color:#1e293b;"><?= nl2br(htmlspecialchars($tk['description'])) ?></p>
                                         <?php if (!empty($tk['attachment_file'])): ?>
-                                            <a href="download.php?f=<?= rawurlencode($tk['attachment_file']) ?>" target="_blank" class="btn btn-primary" style="font-size:11px;">Lihat Lampiran</a>
+                                            <a href="download.php?f=<?= rawurlencode($tk['attachment_file']) ?>" target="_blank" class="btn btn-primary" style="font-size:11px;">View Attachment</a>
                                         <?php endif; ?>
                                     </div>
 
                                     <div style="background:#f8fafc; padding:10px; border-radius:6px; border:1px solid #e2e8f0; margin-bottom:10px; font-size:12px;">
-                                        <strong>Diskusi:</strong>
+                                        <strong>Discussion:</strong>
                                         <div style="margin-top:6px;">
                                             <span style="color:#92400e;"><strong>Customer:</strong> <?= htmlspecialchars($tk['customer_approval_note'] ?: '-') ?></span><br>
                                             <span style="color:#1e40af;"><strong>EO:</strong> <?= htmlspecialchars($tk['eo_reply_note'] ?: '-') ?></span>
@@ -1976,7 +1976,7 @@ require_once "Partials/header.php";
                                         <?php if ($is_customer && $st !== '4. Customer Approved'): ?>
                                             <div style="margin-top:10px; display:flex; gap:6px; flex-wrap:wrap;">
                                                 <?php if ($st === '3. Sent to Customer'): ?>
-                                                    <form method="POST" action="Actions/update_stage.php" style="margin:0;" onsubmit="return confirm('Setujui tiket ini?');">
+                                                    <form method="POST" action="Actions/update_stage.php" style="margin:0;" onsubmit="return confirm('Approve this ticket?');">
                                                         <?= csrf_field() ?>
                                                         <input type="hidden" name="id" value="<?= $tid ?>">
                                                         <input type="hidden" name="return_to" value="<?= htmlspecialchars($return_to) ?>">
@@ -1988,9 +1988,9 @@ require_once "Partials/header.php";
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="id" value="<?= $tid ?>">
                                                 <input type="hidden" name="return_to" value="<?= htmlspecialchars($return_to) ?>">
-                                                <textarea name="customer_comment" rows="2" required placeholder="Tulis balasan diskusi atau alasan reject..." style="font-size:12px; margin-bottom:6px;"></textarea>
+                                                <textarea name="customer_comment" rows="2" required placeholder="Write a discussion reply or the reason for rejecting..." style="font-size:12px; margin-bottom:6px;"></textarea>
                                                 <div style="display:flex; gap:6px;">
-                                                    <button type="submit" name="action" value="reply_revision" class="btn btn-primary" style="font-size:12px;">Kirim Balasan</button>
+                                                    <button type="submit" name="action" value="reply_revision" class="btn btn-primary" style="font-size:12px;">Send Reply</button>
                                                     <?php if ($st === '3. Sent to Customer'): ?>
                                                         <button type="submit" name="action" value="reject" class="btn btn-logout" style="font-size:12px;">Reject</button>
                                                     <?php endif; ?>
@@ -2000,9 +2000,9 @@ require_once "Partials/header.php";
                                     </div>
 
                                     <div style="font-size:12px; color:#475569;">
-                                        <strong>Log Aktivitas (<?= count($tlogs) ?>):</strong>
+                                        <strong>Activity Log (<?= count($tlogs) ?>):</strong>
                                         <?php if (empty($tlogs)): ?>
-                                            <div><small>Belum ada log.</small></div>
+                                            <div><small>No logs yet.</small></div>
                                         <?php else: ?>
                                             <ul style="padding-left:16px; margin:4px 0 0 0;">
                                                 <?php foreach ($tlogs as $lg): ?>
@@ -2023,26 +2023,26 @@ require_once "Partials/header.php";
                 <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
                     <div>
                         <h2 style="margin:0 0 4px 0;">ACTIONS — Internal (GMF EO)</h2>
-                        <small style="color:#64748b;">Pengelolaan tiket internal pada engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
+                        <small style="color:#64748b;">Internal ticket management for engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                     </div>
-                    <a href="index.php?customer_id=<?= $customer_id ?>" class="btn btn-primary">Buka Rekap Tiket Lengkap &rarr;</a>
+                    <a href="index.php?customer_id=<?= $customer_id ?>" class="btn btn-primary">Open Full Ticket Summary &rarr;</a>
                 </div>
 
 
                 <table>
                     <thead>
                         <tr>
-                            <th>No. Tiket</th>
-                            <th>Kategori</th>
+                            <th>Ticket No.</th>
+                            <th>Category</th>
                             <th>Subject</th>
-                            <th>Biaya &amp; TAT</th>
+                            <th>Cost &amp; TAT</th>
                             <th>Status</th>
-                            <th>Aksi Cepat</th>
+                            <th>Quick Actions</th>
                         </tr>
                     </thead>
                     <tbody>
                         <?php if (empty($tickets)): ?>
-                            <tr><td colspan="6">Belum ada tiket internal untuk engine scope ini.</td></tr>
+                            <tr><td colspan="6">No internal tickets exist for this engine scope yet.</td></tr>
                         <?php else: ?>
                             <?php foreach ($tickets as $tk): ?>
                                 <?php $tid = (int)$tk['id']; ?>
@@ -2053,11 +2053,11 @@ require_once "Partials/header.php";
                                         <?= htmlspecialchars($tk['subject']) ?>
                                         <?php if (!empty($tk['customer_approval_note']) && ($tk['flow_stage'] ?? '') !== '4. Customer Approved'): ?>
                                             <div style="margin-top:4px; font-size:12px; color:#92400e; background:#fffbeb; border:1px solid #fde68a; border-radius:6px; padding:4px 6px;">
-                                                <strong>Catatan Customer:</strong> <?= nl2br(htmlspecialchars($tk['customer_approval_note'])) ?>
+                                                <strong>Customer Note:</strong> <?= nl2br(htmlspecialchars($tk['customer_approval_note'])) ?>
                                             </div>
                                         <?php endif; ?>
                                     </td>
-                                    <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?> (+<?= (int)$tk['additional_tat_days'] ?> hr)</td>
+                                    <td>$<?= number_format((float)$tk['estimated_cost'], 2) ?> (+<?= (int)$tk['additional_tat_days'] ?> days)</td>
                                     <td><span class="badge"><?= htmlspecialchars($tk['flow_stage']) ?></span></td>
                                     <td>
                                         <?php
@@ -2065,19 +2065,19 @@ require_once "Partials/header.php";
                                         $can_send_tk   = $is_gmf_eo && in_array($tk['flow_stage'], ['1. Ticketing (Draft/Open)', '2. GMF Internal Review'], true);
                                         ?>
                                         <?php if ($can_send_tk): ?>
-                                            <form method="POST" action="Actions/update_stage.php" style="margin:0 0 6px 0;" onsubmit="return confirm('Kirim tiket ini ke Customer untuk approval?');">
+                                            <form method="POST" action="Actions/update_stage.php" style="margin:0 0 6px 0;" onsubmit="return confirm('Send this ticket to the Customer for approval?');">
                                                 <?= csrf_field() ?>
                                                 <input type="hidden" name="id" value="<?= $tid ?>">
                                                 <input type="hidden" name="return_to" value="<?= htmlspecialchars($return_to) ?>">
-                                                <button type="submit" name="action" value="send_customer" class="btn btn-send" style="font-size:11px;">Kirim ke Customer</button>
+                                                <button type="submit" name="action" value="send_customer" class="btn btn-send" style="font-size:11px;">Send to Customer</button>
                                             </form>
                                         <?php else: ?>
-                                            <a class="btn btn-primary" style="font-size:11px;" href="<?= $base_ws_url ?>&tab=action_customer">Lihat Detail</a>
+                                            <a class="btn btn-primary" style="font-size:11px;" href="<?= $base_ws_url ?>&tab=action_customer">View Details</a>
                                         <?php endif; ?>
 
                                         <?php if ($can_revise_tk): ?>
                                             <details style="margin-top:6px;">
-                                                <summary style="cursor:pointer; font-size:12px; color:#0369a1; font-weight:600;">Revisi / Balas Customer</summary>
+                                                <summary style="cursor:pointer; font-size:12px; color:#0369a1; font-weight:600;">Revise / Reply to Customer</summary>
                                                 <form method="POST" action="Actions/revise_ticket.php" enctype="multipart/form-data" style="margin-top:8px; min-width:260px;">
                                                     <?= csrf_field() ?>
                                                     <input type="hidden" name="revise_ticket" value="1">
@@ -2090,14 +2090,14 @@ require_once "Partials/header.php";
                                                     <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:6px;">
                                                         <div><label style="font-size:11px;">PN</label><input type="text" name="part_number" value="<?= htmlspecialchars($tk['part_number'] ?? '') ?>"></div>
                                                         <div><label style="font-size:11px;">SN</label><input type="text" name="serial_number" value="<?= htmlspecialchars($tk['serial_number'] ?? '') ?>"></div>
-                                                        <div><label style="font-size:11px;">Est. Biaya ($)</label><input type="number" step="0.01" min="0" name="estimated_cost" value="<?= htmlspecialchars((string)($tk['estimated_cost'] ?? 0)) ?>"></div>
-                                                        <div><label style="font-size:11px;">+TAT (hari)</label><input type="number" min="0" name="additional_tat_days" value="<?= (int)($tk['additional_tat_days'] ?? 0) ?>"></div>
+                                                        <div><label style="font-size:11px;">Est. Cost ($)</label><input type="number" step="0.01" min="0" name="estimated_cost" value="<?= htmlspecialchars((string)($tk['estimated_cost'] ?? 0)) ?>"></div>
+                                                        <div><label style="font-size:11px;">+TAT (days)</label><input type="number" min="0" name="additional_tat_days" value="<?= (int)($tk['additional_tat_days'] ?? 0) ?>"></div>
                                                     </div>
-                                                    <label style="font-size:11px;">Balasan EO untuk Customer</label>
-                                                    <textarea name="eo_reply_note" rows="2" placeholder="Jelaskan perubahan yang dilakukan..." style="margin-bottom:6px;"><?= htmlspecialchars($tk['eo_reply_note'] ?? '') ?></textarea>
-                                                    <label style="font-size:11px;">Lampiran baru (opsional: PDF/JPG/PNG/WEBP, maks <?= htmlspecialchars(storage_max_label()) ?>)</label>
+                                                    <label style="font-size:11px;">EO Reply to Customer</label>
+                                                    <textarea name="eo_reply_note" rows="2" placeholder="Describe the changes made..." style="margin-bottom:6px;"><?= htmlspecialchars($tk['eo_reply_note'] ?? '') ?></textarea>
+                                                    <label style="font-size:11px;">New attachment (optional: PDF/JPG/PNG/WEBP, max <?= htmlspecialchars(storage_max_label()) ?>)</label>
                                                     <input type="file" name="attachment_file" style="margin-bottom:6px;">
-                                                    <button type="submit" class="btn btn-primary" style="font-size:11px;">Simpan Revisi</button>
+                                                    <button type="submit" class="btn btn-primary" style="font-size:11px;">Save Revision</button>
                                                 </form>
                                             </details>
                                         <?php endif; ?>
