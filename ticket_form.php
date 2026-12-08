@@ -27,13 +27,13 @@ if ($role === 'gmf_staff') {
 
     if (!$eo_check) {
         // Gagal memeriksa assignment: tutup akses dengan menerapkan filter EO.
-        error_log('Gagal memeriksa assignment EO: ' . $conn->error);
+        error_log('Failed to check EO assignment: ' . $conn->error);
         $is_gmf_eo = true;
     } else {
         $eo_user_id = (int)($user['id'] ?? 0);
         $eo_check->bind_param('i', $eo_user_id);
         if (!$eo_check->execute()) {
-            error_log('Gagal menjalankan pemeriksaan assignment EO: ' . $eo_check->error);
+            error_log('Failed to run EO assignment check: ' . $eo_check->error);
             $is_gmf_eo = true;
         } else {
             $eo_check_result = $eo_check->get_result();
@@ -76,14 +76,14 @@ $handle_upload = function (string $field_name, string &$err_msg) use ($conn): ?s
     }
 
     if (($_FILES[$field_name]['error'] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK) {
-        $err_msg = "Terjadi kesalahan saat mengunggah file.";
+        $err_msg = "An error occurred while uploading the file.";
         return null;
     }
 
     $max_size = storage_max_bytes();
 
     if ((int)$_FILES[$field_name]['size'] > $max_size) {
-        $err_msg = "Ukuran file maksimal adalah " . storage_max_label() . ".";
+        $err_msg = "Maximum file size is " . storage_max_label() . ".";
         return null;
     }
 
@@ -102,7 +102,7 @@ $handle_upload = function (string $field_name, string &$err_msg) use ($conn): ?s
     $extension = strtolower(pathinfo($original_name, PATHINFO_EXTENSION));
 
     if (!in_array($extension, $allowed_ext, true)) {
-        $err_msg = "Format file tidak diizinkan.";
+        $err_msg = "File format is not allowed.";
         return null;
     }
 
@@ -110,7 +110,7 @@ $handle_upload = function (string $field_name, string &$err_msg) use ($conn): ?s
     $filename = "ticket_" . bin2hex(random_bytes(6)) . "_" . time() . "." . $extension;
 
     if (!storage_save_upload($conn, $_FILES[$field_name]['tmp_name'], $filename, (int)(current_user()['id'] ?? 0) ?: null)) {
-        $err_msg = "Gagal menyimpan lampiran. Coba lagi atau hubungi Admin.";
+        $err_msg = "Failed to save the attachment. Please try again or contact the Admin.";
         return null;
     }
 
@@ -235,7 +235,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
 
-        $error_msg = "Token keamanan tidak valid. Silakan muat ulang halaman.";
+        $error_msg = "Invalid security token. Please reload the page.";
 
     } else {
 
@@ -243,7 +243,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if (!in_array($category, $allowed_categories, true)) {
             $category = 'PO Procurement';
-            $error_msg = "Kategori tiket tidak valid.";
+            $error_msg = "Invalid ticket category.";
         }
 
         $customer_id = (int)($_POST['customer_id'] ?? 0);
@@ -314,27 +314,27 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($error_msg === '') {
 
             if ($customer_id <= 0) {
-                $error_msg = "Customer wajib dipilih.";
+                $error_msg = "Customer is required.";
             } elseif ($customer_pic_id <= 0) {
-                $error_msg = "Customer PIC wajib dipilih.";
+                $error_msg = "Customer PIC is required.";
             } elseif ($selected_engine_scope === '') {
-                $error_msg = "Engine Scope wajib dipilih.";
+                $error_msg = "Engine Scope is required.";
             } elseif ($subject === '') {
-                $error_msg = "Subject tiket wajib diisi.";
+                $error_msg = "Ticket subject is required.";
             } elseif ($description === '') {
-                $error_msg = "Description tiket wajib diisi.";
+                $error_msg = "Ticket description is required.";
             } elseif ($estimated_cost < 0) {
-                $error_msg = "Estimated Cost tidak boleh negatif.";
+                $error_msg = "Estimated Cost cannot be negative.";
             } elseif (
                 $category === 'PO Procurement' &&
                 $contract_status === ''
             ) {
-                $error_msg = "Pilih status contract NTE atau NPPA.";
+                $error_msg = "Select the contract status: NTE or NPPA.";
             } elseif (
                 $category === 'SubCon' &&
                 $contract_review_status === ''
             ) {
-                $error_msg = "Pilih status Contract Review.";
+                $error_msg = "Select the Contract Review status.";
             }
         }
 
@@ -359,7 +359,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!$stmt_pic) {
 
-                $error_msg = "Gagal memvalidasi Customer PIC.";
+                $error_msg = "Failed to validate the Customer PIC.";
 
             } else {
 
@@ -377,13 +377,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 if (!$pic_data) {
 
-                    $error_msg = "Customer PIC tidak valid untuk Customer yang dipilih.";
+                    $error_msg = "The Customer PIC is not valid for the selected Customer.";
 
                 } else {
 
                     $pic_engine_scope = (string)($pic_data['engine_scope'] ?? '');
                     if (!in_array(eo_normalize_scope($selected_engine_scope), array_map('eo_normalize_scope', eo_parse_engines($pic_engine_scope)), true)) {
-                        $error_msg = "Engine Scope yang dipilih tidak terdaftar pada Customer PIC tersebut.";
+                        $error_msg = "The selected Engine Scope is not registered for that Customer PIC.";
                     }
                 }
             }
@@ -411,7 +411,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             );
 
             if (!$eo_allowed) {
-                $error_msg = "Customer PIC atau engine tidak termasuk dalam assignment EO Anda untuk kategori {$category}.";
+                $error_msg = "The Customer PIC or engine is not part of your EO assignment for the {$category} category.";
             }
         }
 
@@ -433,7 +433,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $status_stmt->close();
                 $selected_engine_status = trim((string)($status_row['engine_status'] ?? 'Open'));
                 if ($selected_engine_status === 'Closed') {
-                    $error_msg = 'Mesin berstatus Closed. Tiket baru tidak dapat dibuat sampai status mesin dibuka kembali.';
+                    $error_msg = 'The engine is Closed. New tickets cannot be created until the engine is reopened.';
                 } elseif ($selected_engine_status === 'On Hold') {
                     $engine_on_hold_warning = true;
                 }
@@ -463,14 +463,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             ");
 
             if (!$gate_stmt) {
-                error_log('Gagal menyiapkan pencarian Gate Active: ' . $conn->error);
-                $error_msg = 'Sistem gagal memeriksa Gate yang sedang berjalan.';
+                error_log('Failed to prepare the Active Gate lookup: ' . $conn->error);
+                $error_msg = 'The system failed to check the running Gate.';
             } else {
                 $gate_stmt->bind_param('is', $customer_id, $selected_engine_scope);
 
                 if (!$gate_stmt->execute()) {
-                    error_log('Gagal menjalankan pencarian Gate Active: ' . $gate_stmt->error);
-                    $error_msg = 'Sistem gagal memeriksa Gate yang sedang berjalan.';
+                    error_log('Failed to run the Active Gate lookup: ' . $gate_stmt->error);
+                    $error_msg = 'The system failed to check the running Gate.';
                 } else {
                     $active_gate = $gate_stmt->get_result()->fetch_assoc();
                     if ($active_gate) {
@@ -482,7 +482,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             }
 
             if ($error_msg === '' && $add_tat_days > 0 && $active_gate_id === null) {
-                $error_msg = 'Additional TAT hanya dapat diajukan jika terdapat Gate berstatus Active pada Engine Scope ini.';
+                $error_msg = 'Additional TAT can only be requested when there is an Active Gate on this Engine Scope.';
             }
         }
 
@@ -679,7 +679,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if (!$stmt_insert) {
 
-                $error_msg = "Gagal menyiapkan query tiket: " . $conn->error;
+                $error_msg = "Failed to prepare the ticket query: " . $conn->error;
 
             } else {
 
@@ -696,7 +696,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 
 
-                    $log_note = "Tiket {$category} dibuat ({$ticket_number})";
+                    $log_note = "{$category} ticket created ({$ticket_number})";
 
                     if ($category === 'PO Procurement') {
                         $log_note .= " | Contract: {$contract_status}";
@@ -742,7 +742,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 } else {
 
-                    $error_msg = "Gagal menyimpan tiket: " . $stmt_insert->error;
+                    $error_msg = "Failed to save the ticket: " . $stmt_insert->error;
 
                     $stmt_insert->close();
                 }
@@ -760,16 +760,16 @@ require_once "Partials/header.php";
 
         <div>
             <h2 style="margin:0 0 4px 0;">
-                Form Pengajuan Tiket — <?= htmlspecialchars($category) ?>
+                Ticket Submission Form — <?= htmlspecialchars($category) ?>
             </h2>
 
             <small style="color:#64748b;">
-                Pilih kategori pekerjaan untuk membuat tiket baru.
+                Choose a work category to create a new ticket.
             </small>
         </div>
 
         <a href="index.php" class="btn btn-primary">
-            &larr; Kembali ke Daftar Tiket
+            &larr; Back to Ticket List
         </a>
 
     </div>
@@ -812,7 +812,7 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Customer / Maskapai *</label>
+                <label>Customer / Airline *</label>
 
                 <select
                     id="customer_select"
@@ -821,7 +821,7 @@ require_once "Partials/header.php";
                     onchange="filterPicsByCustomer()"
                 >
 
-                    <option value="">-- Pilih Customer --</option>
+                    <option value="">-- Select Customer --</option>
 
                     <?php foreach ($customers as $c): ?>
 
@@ -850,7 +850,7 @@ require_once "Partials/header.php";
                 >
 
 
-                    <option value="">-- Pilih Customer PIC --</option>
+                    <option value="">-- Select Customer PIC --</option>
 
                     <?php foreach ($pics as $p): ?>
 
@@ -869,9 +869,9 @@ require_once "Partials/header.php";
 
                 <label style="display:block; margin-top:10px;">Engine Scope *</label>
                 <select id="engine_scope_select" name="engine_scope" required>
-                    <option value="">-- Pilih Engine Scope --</option>
+                    <option value="">-- Select Engine Scope --</option>
                 </select>
-                <small id="engine_info" style="display:block; margin-top:6px; color:#64748b;">Pilih PIC terlebih dahulu.</small>
+                <small id="engine_info" style="display:block; margin-top:6px; color:#64748b;">Select a PIC first.</small>
 
             </div>
 
@@ -881,14 +881,14 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Subject / Ringkasan Tiket *</label>
+                <label>Subject / Ticket Summary *</label>
 
                 <input
                     type="text"
                     name="subject"
                     required
                     value="<?= htmlspecialchars($_POST['subject'] ?? '') ?>"
-                    placeholder="Ringkasan singkat pengajuan..."
+                    placeholder="Short summary of the request..."
                 >
 
             </div>
@@ -909,7 +909,7 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Additional TAT (Hari)</label>
+                <label>Additional TAT (Days)</label>
 
                 <input
                     type="number"
@@ -944,7 +944,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_on_pn"
                             value="<?= htmlspecialchars($_POST['part_on_pn'] ?? '') ?>"
-                            placeholder="Contoh: 3051234-01"
+                            placeholder="e.g. 3051234-01"
                         >
 
                         <label style="margin-top:8px;">
@@ -955,7 +955,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_on_sn"
                             value="<?= htmlspecialchars($_POST['part_on_sn'] ?? '') ?>"
-                            placeholder="Contoh: SN-ON-001"
+                            placeholder="e.g. SN-ON-001"
                         >
 
                     </div>
@@ -972,7 +972,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_off_pn"
                             value="<?= htmlspecialchars($_POST['part_off_pn'] ?? '') ?>"
-                            placeholder="Contoh: 3051234-01"
+                            placeholder="e.g. 3051234-01"
                         >
 
                         <label style="margin-top:8px;">
@@ -983,7 +983,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_off_sn"
                             value="<?= htmlspecialchars($_POST['part_off_sn'] ?? '') ?>"
-                            placeholder="Contoh: SN-OFF-001"
+                            placeholder="e.g. SN-OFF-001"
                         >
 
                     </div>
@@ -1011,7 +1011,7 @@ require_once "Partials/header.php";
 
                         <select name="contract_status" required>
 
-                            <option value="">-- Pilih NTE / NPPA --</option>
+                            <option value="">-- Select NTE / NPPA --</option>
 
                             <option value="NTE" <?= (($_POST['contract_status'] ?? '') === 'NTE') ? 'selected' : '' ?>>
                                 NTE
@@ -1059,7 +1059,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_number"
                             value="<?= htmlspecialchars($_POST['part_number'] ?? '') ?>"
-                            placeholder="Nomor Part"
+                            placeholder="Part number"
                         >
 
                     </div>
@@ -1072,7 +1072,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="serial_number"
                             value="<?= htmlspecialchars($_POST['serial_number'] ?? '') ?>"
-                            placeholder="Nomor Serial"
+                            placeholder="Serial number"
                         >
 
                     </div>
@@ -1089,7 +1089,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="vendor_name"
                             value="<?= htmlspecialchars($_POST['vendor_name'] ?? '') ?>"
-                            placeholder="Nama vendor SubCon"
+                            placeholder="SubCon vendor name"
                         >
 
                     </div>
@@ -1100,7 +1100,7 @@ require_once "Partials/header.php";
 
                         <select name="contract_review_status" required>
 
-                            <option value="">-- Pilih Status Review --</option>
+                            <option value="">-- Select Review Status --</option>
 
                             <option value="Under Contract Review" <?= (($_POST['contract_review_status'] ?? '') === 'Under Contract Review') ? 'selected' : '' ?>>
                                 Under Contract Review
@@ -1148,7 +1148,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="part_number"
                             value="<?= htmlspecialchars($_POST['part_number'] ?? '') ?>"
-                            placeholder="Nomor Part terkait"
+                            placeholder="Related part number"
                         >
 
                     </div>
@@ -1161,7 +1161,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="serial_number"
                             value="<?= htmlspecialchars($_POST['serial_number'] ?? '') ?>"
-                            placeholder="Nomor Serial terkait"
+                            placeholder="Related serial number"
                         >
 
                     </div>
@@ -1174,7 +1174,7 @@ require_once "Partials/header.php";
                             type="text"
                             name="change_scenario"
                             value="<?= htmlspecialchars($_POST['change_scenario'] ?? '') ?>"
-                            placeholder="Contoh: Add Workscope + TAT"
+                            placeholder="e.g. Add Workscope + TAT"
                         >
 
                     </div>
@@ -1187,13 +1187,13 @@ require_once "Partials/header.php";
 
         <div style="margin-top:14px;">
 
-            <label>Deskripsi / Detail Teknis *</label>
+            <label>Description / Technical Details *</label>
 
             <textarea
                 name="description"
                 rows="4"
                 required
-                placeholder="Jelaskan detail temuan, kebutuhan procurement/subcon, atau catatan teknis..."
+                placeholder="Describe the finding details, procurement/subcon needs, or technical notes..."
             ><?= htmlspecialchars($_POST['description'] ?? '') ?></textarea>
 
         </div>
@@ -1201,7 +1201,7 @@ require_once "Partials/header.php";
         <div style="margin-top:16px;">
 
             <button type="submit" class="btn btn-primary">
-                Simpan &amp; Ajukan Tiket
+                Save &amp; Submit Ticket
             </button>
 
         </div>
@@ -1258,9 +1258,9 @@ function showSelectedEngine() {
 
     const selectedOption = picElement.options[picElement.selectedIndex];
     const previousValue = engineElement.value;
-    engineElement.innerHTML = '<option value="">-- Pilih Engine Scope --</option>';
+    engineElement.innerHTML = '<option value="">-- Select Engine Scope --</option>';
     if (!selectedOption || !selectedOption.value) {
-        infoElement.textContent = 'Pilih PIC terlebih dahulu.';
+        infoElement.textContent = 'Select a PIC first.';
         return;
     }
 
@@ -1276,7 +1276,7 @@ function showSelectedEngine() {
         if (engine.toLowerCase() === previousValue.toLowerCase() || engine.toLowerCase() === <?= json_encode(strtolower((string)($_POST['engine_scope'] ?? ''))) ?>) option.selected = true;
         engineElement.appendChild(option);
     });
-    infoElement.textContent = unique.length ? 'Pilih salah satu Engine Scope milik PIC ini.' : 'Engine Scope belum ditentukan.';
+    infoElement.textContent = unique.length ? 'Select one of the Engine Scopes owned by this PIC.' : 'Engine Scope has not been set.';
 }
 
 document.addEventListener('DOMContentLoaded', function () {
