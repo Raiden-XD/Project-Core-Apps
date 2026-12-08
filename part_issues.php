@@ -137,7 +137,7 @@ include __DIR__ . '/Partials/header.php';
 
     <?php if ($can_create): ?>
     <section class="part-card">
-        <h3 style="margin:0 0 5px">Catat Temuan Part</h3>
+        <h3 style="margin:0 0 5px">Record Part Findings</h3>
         <p class="part-muted">Engine and Gate follow the Work Daily context that was opened. This finding stands alone and does not automatically create a Ticket.</p>
         <?php if (!$active_gates): ?>
             <p class="part-muted">There is no Active Gate in this Engine context, or no Engine context has been selected. Open Part Issue Tracking from Work Daily on a Gate that is Active.</p>
