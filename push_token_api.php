@@ -17,7 +17,7 @@ function push_api_reply(int $status, array $payload): void
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     push_api_reply(405, [
         'success' => false,
-        'message' => 'Metode tidak diizinkan.'
+        'message' => 'Method not allowed.'
     ]);
 }
 
@@ -30,7 +30,7 @@ if (!is_array($input)) {
 if (!verify_csrf_token((string)($input['csrf_token'] ?? ''))) {
     push_api_reply(403, [
         'success' => false,
-        'message' => 'Token keamanan tidak valid. Muat ulang halaman.'
+        'message' => 'Invalid security token. Reload the page.'
     ]);
 }
 
@@ -43,7 +43,7 @@ $token = trim((string)($input['token'] ?? ''));
 if ($userId <= 0) {
     push_api_reply(401, [
         'success' => false,
-        'message' => 'Sesi login tidak valid.'
+        'message' => 'Invalid login session.'
     ]);
 }
 
@@ -54,7 +54,7 @@ if (
 ) {
     push_api_reply(400, [
         'success' => false,
-        'message' => 'Permintaan token tidak valid.'
+        'message' => 'Invalid token request.'
     ]);
 }
 
@@ -81,7 +81,7 @@ if ($action === 'save') {
     if (!$stmt) {
         push_api_reply(500, [
             'success' => false,
-            'message' => 'Tabel token belum tersedia. Jalankan SQL migrasi Web Push.'
+            'message' => 'The token table is not available yet. Run the Web Push migration SQL.'
         ]);
     }
 
@@ -99,8 +99,8 @@ if ($action === 'save') {
     push_api_reply($ok ? 200 : 500, [
         'success' => $ok,
         'message' => $ok
-            ? 'Perangkat berhasil didaftarkan.'
-            : 'Gagal menyimpan token perangkat.'
+            ? 'Device registered successfully.'
+            : 'Failed to save the device token.'
     ]);
 }
 
@@ -112,7 +112,7 @@ $stmt = $conn->prepare("
 if (!$stmt) {
     push_api_reply(500, [
         'success' => false,
-        'message' => 'Gagal menyiapkan penghapusan token.'
+        'message' => 'Failed to prepare token deletion.'
     ]);
 }
 
@@ -123,5 +123,5 @@ $stmt->close();
 
 push_api_reply($ok ? 200 : 500, [
     'success' => $ok,
-    'message' => $ok ? 'Token dihapus.' : 'Gagal menghapus token.'
+    'message' => $ok ? 'Token removed.' : 'Failed to remove the token.'
 ]);
