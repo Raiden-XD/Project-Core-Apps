@@ -29,7 +29,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
-    exit("Token keamanan tidak valid. Silakan kembali dan muat ulang halaman.");
+    exit("Invalid security token. Please go back and reload the page.");
 }
 
 $id     = (int)($_POST['id'] ?? 0);
@@ -101,7 +101,7 @@ if ($action === 'eo_reply' && ($user['role'] ?? '') === 'gmf_staff') {
                     if ($upd) {
                         $upd->bind_param('sis', $eo_note, $id, $stage);
                         if ($upd->execute() && $upd->affected_rows > 0) {
-                            $add_log($id, $stage, '[BALASAN EO UNTUK CUSTOMER] ' . $eo_note);
+                            $add_log($id, $stage, '[EO REPLY TO CUSTOMER] ' . $eo_note);
                         }
                         $upd->close();
                     }
@@ -137,13 +137,13 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
                                     WHERE id = ? AND customer_id = ? AND flow_stage = ?");
             $stmt->bind_param("siis", $STAGE_APPROVED, $id, $cid, $STAGE_SENT);
             if ($stmt->execute() && $stmt->affected_rows > 0) {
-                $add_log($id, $STAGE_APPROVED, "Disetujui langsung oleh Customer");
+                $add_log($id, $STAGE_APPROVED, "Approved directly by the Customer");
             }
             $stmt->close();
 
         } elseif ($visible && $action === 'reject' && $stage === $STAGE_SENT) {
             if ($note === '') {
-                $note = "Ditolak / diminta revisi oleh Customer tanpa catatan tambahan";
+                $note = "Rejected / revision requested by the Customer with no additional note";
             }
             $stmt = $conn->prepare("UPDATE crm_tickets
                                     SET flow_stage = ?, customer_approval_note = ?,
@@ -162,7 +162,7 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
                                     WHERE id = ? AND customer_id = ? AND flow_stage = ?");
             $stmt->bind_param("siis", $note, $id, $cid, $stage);
             if ($stmt->execute() && $stmt->affected_rows > 0) {
-                $add_log($id, $stage, "[BALASAN CUSTOMER] " . $note);
+                $add_log($id, $stage, "[CUSTOMER REPLY] " . $note);
             }
             $stmt->close();
         }
@@ -179,7 +179,7 @@ if ($action === 'send_customer' && $user['role'] === 'gmf_staff') {
                             WHERE id = ? AND created_by_user_id = ? AND flow_stage IN (?, ?)");
     $stmt->bind_param("siiss", $STAGE_SENT, $id, $uid, $from_draft, $STAGE_REVIEW);
     if ($stmt->execute() && $stmt->affected_rows > 0) {
-        $add_log($id, $STAGE_SENT, "Tiket dikirim ke Customer untuk approval");
+        $add_log($id, $STAGE_SENT, "Ticket sent to the Customer for approval");
     }
     $stmt->close();
 }
