@@ -2,7 +2,7 @@
 $user = function_exists('current_user') ? current_user() : null;
 ?>
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <title>CRM MRO - Ticketing & Approval</title>
@@ -40,15 +40,15 @@ $user = function_exists('current_user') ? current_user() : null;
     <?php if ($user && !empty($user['id'])): ?>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
             <span>
-                Login: <strong><?= htmlspecialchars($user['name']) ?></strong> (<?= htmlspecialchars($user['role']) ?>)
+                Logged in as: <strong><?= htmlspecialchars($user['name']) ?></strong> (<?= htmlspecialchars($user['role']) ?>)
             </span>
-            <a href="landing.php" class="btn btn-primary">Menu Utama</a>
-            <a href="index.php" class="btn btn-send">Daftar / Rekap Tiket</a>
+            <a href="landing.php" class="btn btn-primary">Main Menu</a>
+            <a href="index.php" class="btn btn-send">Ticket List / Summary</a>
             <?php if ($user['role'] === 'admin'): ?>
                 <a href="manage_customers.php" class="btn btn-primary">+ Customer / PIC</a>
-                <a href="manage_eo.php" class="btn btn-send">+ Kelola GMF Staff / EO &amp; Scope</a>
+                <a href="manage_eo.php" class="btn btn-send">+ Manage GMF Staff / EO &amp; Scope</a>
             <?php endif; ?>
-            <a href="change_password.php" class="btn btn-approve">Ganti Password</a>
+            <a href="change_password.php" class="btn btn-approve">Change Password</a>
             <a href="logout.php" class="btn btn-logout">Logout</a>
         </div>
     <?php endif; ?>
