@@ -1,17 +1,4 @@
 <?php
-/**
- * Koneksi database berbasis environment variable.
- *
- * Urutan sumber konfigurasi:
- *   1. DATABASE_URL  (mysql://user:pass@host:port/nama_db)
- *   2. DB_HOST / DB_PORT / DB_USER / DB_PASS / DB_NAME
- *   3. Nilai lama untuk XAMPP lokal (127.0.0.1:3307, root, tanpa password)
- *
- * SSL (umumnya wajib di database cloud):
- *   DB_SSL=1            aktifkan TLS
- *   DB_SSL_CA=/path/ca  sertifikat CA (opsional; default memakai CA bundle sistem)
- *   DB_SSL_VERIFY=0     matikan verifikasi sertifikat server (TLS tetap aktif, tetapi tidak aman dari MITM)
- */
 
 function app_db_config(): array
 {
@@ -84,9 +71,9 @@ function app_db_connect(): mysqli
     }
 
     if (!@$c->real_connect($cfg['host'], $cfg['user'], $cfg['pass'], $cfg['name'], (int)$cfg['port'], null, $flags)) {
-        error_log('Koneksi database gagal (' . $cfg['host'] . ':' . $cfg['port'] . '): ' . $c->connect_error);
+        error_log('Database connection failed (' . $cfg['host'] . ':' . $cfg['port'] . '): ' . $c->connect_error);
         http_response_code(503);
-        die('Koneksi database gagal. Silakan coba beberapa saat lagi.');
+        die('Database connection failed. Please try again in a moment.');
     }
 
     $c->set_charset('utf8mb4');
