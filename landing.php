@@ -283,10 +283,10 @@ foreach ($scopes as $sc) {
         <div>
             <h2 style="margin:0 0 4px 0;">MRO Engine Workspace — Landing Page</h2>
             <small style="color:#555;">
-                Pantau progres pengerjaan setiap <strong>Engine Scope</strong>, mulai dari tahap yang sedang berjalan hingga seluruh Gate selesai.
+                Track the work progress of each <strong>Engine Scope</strong>, from the gate currently in progress until all Gates are completed.
             </small>
         </div>
-        <a href="index.php" class="btn btn-primary">Lihat Semua Tiket &rarr;</a>
+        <a href="index.php" class="btn btn-primary">View All Tickets &rarr;</a>
     </div>
 
     <div class="kpi-grid" style="margin-bottom:0;">
@@ -295,19 +295,19 @@ foreach ($scopes as $sc) {
             <div class="kpi-value"><?= $kpi_engines ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Engine Open (Berjalan)</div>
+            <div class="kpi-label">Engine Open (In Progress)</div>
             <div class="kpi-value"><?= $kpi_open ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Engine On Hold (Ditangguhkan)</div>
+            <div class="kpi-label">Engine On Hold</div>
             <div class="kpi-value"><?= $kpi_hold ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Engine Closed (Selesai)</div>
+            <div class="kpi-label">Engine Closed (Completed)</div>
             <div class="kpi-value"><?= $kpi_closed ?></div>
         </div>
         <div class="kpi-box">
-            <div class="kpi-label">Tahap Pengerjaan Selesai</div>
+            <div class="kpi-label">Gates Completed</div>
             <div class="kpi-value"><?= $kpi_stages_done ?> / <?= $kpi_stages_total ?></div>
         </div>
     </div>
@@ -315,7 +315,7 @@ foreach ($scopes as $sc) {
 
 <?php if (empty($scopes)): ?>
     <div class="card">
-        <p style="margin:0; color:#475569;">Belum ada <strong>Engine Scope</strong> yang terdaftar untuk akun Anda.</p>
+        <p style="margin:0; color:#475569;">No <strong>Engine Scope</strong> is registered for your account yet.</p>
     </div>
 <?php else: ?>
     <div class="engine-grid">
@@ -341,26 +341,26 @@ foreach ($scopes as $sc) {
                         <?php $scope_progress = (int)$sc['gate_total'] > 0 ? (int)round(((int)$sc['gate_closed'] / (int)$sc['gate_total']) * 100) : 0; ?>
                         <div style="margin:14px 0 12px;">
                             <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#475569;margin-bottom:6px;">
-                                <span>Progres tahapan pengerjaan</span><strong><?= $scope_progress ?>%</strong>
+                                <span>Work progress</span><strong><?= $scope_progress ?>%</strong>
                             </div>
                             <div style="height:9px;background:#e2e8f0;border-radius:99px;overflow:hidden;">
                                 <div style="height:100%;width:<?= $scope_progress ?>%;background:#0284c7;border-radius:99px;"></div>
                             </div>
                         </div>
                         <ul class="cat-mini-list">
-                            <li><span>Tahap selesai</span><strong><?= (int)$sc['gate_closed'] ?> / <?= (int)$sc['gate_total'] ?></strong></li>
-                            <li><span>Tahap sedang berjalan</span><strong><?= htmlspecialchars($sc['active_gate_name']) ?></strong></li>
-                            <li><span>Tahap berikutnya</span><strong><?= htmlspecialchars($sc['next_gate_name']) ?></strong></li>
+                            <li><span>Gates completed</span><strong><?= (int)$sc['gate_closed'] ?> / <?= (int)$sc['gate_total'] ?></strong></li>
+                            <li><span>Gate in progress</span><strong><?= htmlspecialchars($sc['active_gate_name']) ?></strong></li>
+                            <li><span>Next gate</span><strong><?= htmlspecialchars($sc['next_gate_name']) ?></strong></li>
                         </ul>
                     </div>
 
                     <div>
                         <div class="engine-meta">
-                            <span>Additional TAT disetujui: <strong>+<?= (int)$sc['total_tat'] ?> hari</strong></span>
-                            <span>Tiket: <strong><?= (int)$sc['total_tickets'] ?></strong></span>
+                            <span>Approved Additional TAT: <strong>+<?= (int)$sc['total_tat'] ?> days</strong></span>
+                            <span>Tickets: <strong><?= (int)$sc['total_tickets'] ?></strong></span>
                         </div>
                         <div class="engine-footer">
-                            <span>Buka Engine Overview</span>
+                            <span>Open Engine Overview</span>
                             <span>&rarr;</span>
                         </div>
                     </div>
