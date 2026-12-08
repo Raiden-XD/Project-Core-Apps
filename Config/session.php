@@ -1,14 +1,4 @@
 <?php
-/**
- * Session yang aman untuk hosting stateless (Vercel / Docker multi-instance).
- *
- * Session PHP bawaan disimpan di file lokal container: hilang saat container diganti dan tidak
- * dibagi antar instance, sehingga pengguna "terlempar" ke halaman login secara acak.
- * Dengan SESSION_DRIVER=db, session disimpan di tabel `app_sessions` pada database yang sama.
- *
- * SESSION_DRIVER   db | file  (default: file = perilaku lama / XAMPP)
- * SESSION_LIFETIME detik tidak aktif sebelum session kedaluwarsa (default 28800 = 8 jam)
- */
 
 require_once __DIR__ . '/db_connect.php';
 
@@ -39,7 +29,7 @@ if (!class_exists('DbSessionHandler', false)) {
             $now = time();
             $stmt = $db->prepare('SELECT data FROM app_sessions WHERE id = ? AND expires_at > ?');
             if (!$stmt) {
-                error_log('Session read gagal: ' . $db->error . ' (sudah menjalankan database/vercel_tables.sql?)');
+                error_log('Session read failed: ' . $db->error . ' (have you run database/vercel_tables.sql?)');
                 return '';
             }
             $stmt->bind_param('si', $id, $now);
@@ -61,12 +51,12 @@ if (!class_exists('DbSessionHandler', false)) {
             $exp = time() + $this->ttl;
             $stmt = $db->prepare('REPLACE INTO app_sessions (id, data, expires_at) VALUES (?, ?, ?)');
             if (!$stmt) {
-                error_log('Session write gagal: ' . $db->error);
+                error_log('Session write failed: ' . $db->error);
                 return false;
             }
             $stmt->bind_param('ssi', $id, $data, $exp);
             $ok = $stmt->execute();
-            if (!$ok) error_log('Session write gagal: ' . $stmt->error);
+            if (!$ok) error_log('Session write failed: ' . $stmt->error);
             $stmt->close();
             return $ok;
         }
