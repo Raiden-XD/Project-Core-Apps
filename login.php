@@ -29,11 +29,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if ($email === '' || $password === '') {
 
-        $error = "Email dan password wajib diisi.";
+        $error = "Email and password are required.";
 
     } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
 
-        $error = "Format email tidak valid.";
+        $error = "Invalid email format.";
 
     } else {
 
@@ -112,7 +112,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$stmt) {
 
             error_log("Login prepare error: " . $conn->error);
-            $error = "Terjadi kesalahan sistem. Silakan coba kembali.";
+            $error = "A system error occurred. Please try again.";
 
         } else {
 
@@ -121,7 +121,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$stmt->execute()) {
 
                 error_log("Login execute error: " . $stmt->error);
-                $error = "Terjadi kesalahan sistem. Silakan coba kembali.";
+                $error = "A system error occurred. Please try again.";
 
             } else {
 
@@ -133,7 +133,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     !password_verify($password, $user['password'])
                 ) {
 
-                    $error = "Email atau password salah.";
+                    $error = "Incorrect email or password.";
 
                 } else {
 
@@ -152,7 +152,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     if (!in_array($role, $allowed_roles, true)) {
 
-                        $error = "Role akun tidak dikenali.";
+                        $error = "Unrecognized account role.";
 
                     } else {
 
@@ -169,17 +169,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 empty($user['mapped_pic_id'])
                             ) {
 
-                                $error = "Akun Customer belum terhubung dengan Customer PIC. Hubungi Admin GMF.";
+                                $error = "This Customer account is not linked to a Customer PIC. Please contact the GMF Admin.";
 
                             } elseif ((int)$user['pic_is_active'] !== 1) {
 
-                                $error = "Customer PIC tidak aktif. Hubungi Admin GMF.";
+                                $error = "This Customer PIC is inactive. Please contact the GMF Admin.";
 
                             } elseif (
                                 empty($user['pic_engine_scope'])
                             ) {
 
-                                $error = "Engine scope Customer PIC belum ditentukan. Hubungi Admin GMF.";
+                                $error = "The engine scope of this Customer PIC has not been set. Please contact the GMF Admin.";
 
                             } else {
 
@@ -212,12 +212,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                         );
 
                                         if (!$map_stmt->execute()) {
-                                            error_log("Gagal menyimpan mapping Customer PIC: " . $map_stmt->error);
+                                            error_log("Failed to save Customer PIC mapping: " . $map_stmt->error);
                                         }
 
                                         $map_stmt->close();
                                     } else {
-                                        error_log("Prepare mapping Customer PIC gagal: " . $conn->error);
+                                        error_log("Customer PIC mapping prepare failed: " . $conn->error);
                                     }
                                 }
 
@@ -289,7 +289,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 ?>
 
 <!DOCTYPE html>
-<html lang="id">
+<html lang="en">
 
 <head>
     <meta charset="UTF-8">
@@ -414,7 +414,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 name="email"
                 required
                 autocomplete="username"
-                placeholder="contoh: staff@gmf.local"
+                placeholder="e.g. staff@gmf.local"
                 value="<?= htmlspecialchars($_POST['email'] ?? '', ENT_QUOTES, 'UTF-8') ?>"
             >
 
@@ -426,22 +426,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 name="password"
                 required
                 autocomplete="current-password"
-                placeholder="Masukkan password"
+                placeholder="Enter your password"
             >
 
             <button type="submit">
-                Masuk
+                Sign In
             </button>
 
         </form>
 
         <div class="hint">
-            <strong>Akun Demo:</strong><br>
+            <strong>Demo Accounts:</strong><br>
             Admin: <code>admin@gmf.local</code><br>
             GMF / EO: <code>staff@gmf.local</code><br>
-            Customer PIC: gunakan akun Customer yang sudah terhubung dengan data PIC.
+            Customer PIC: use a Customer account that is linked to a PIC record.
             <br><br>
-            Password mengikuti password yang telah terdaftar di database.
+            Passwords follow those registered in the database.
         </div>
 
     </div>
