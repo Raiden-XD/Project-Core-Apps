@@ -9,7 +9,6 @@ $role = $user['role'] ?? '';
 
 $filter_cat  = trim($_GET['category'] ?? '');
 $filter_stat = trim($_GET['stage'] ?? '');
-// index.php mengirim "customer_id"; "customer" dipertahankan untuk kompatibilitas link lama.
 $filter_cust = trim($_GET['customer_id'] ?? ($_GET['customer'] ?? ''));
 $search_q    = trim($_GET['q'] ?? '');
 
@@ -81,9 +80,8 @@ if ($stmt && $types !== "") {
 }
 
 header('Content-Type: text/csv; charset=utf-8');
-header('Content-Disposition: attachment; filename="rekap_tiket_mro_' . date('Ymd_His') . '.csv"');
+header('Content-Disposition: attachment; filename="mro_ticket_summary_' . date('Ymd_His') . '.csv"');
 
-// Cegah CSV/Formula injection saat dibuka di Excel: sel teks yang diawali = + - @ diberi tanda petik.
 $csv_safe = function ($v) {
     $v = (string)$v;
     return ($v !== '' && strpbrk($v[0], "=+-@\t\r") !== false) ? "'" . $v : $v;
@@ -91,9 +89,9 @@ $csv_safe = function ($v) {
 
 $out = fopen('php://output', 'w');
 fputcsv($out, [
-    'Nomor Tiket', 'Kategori', 'Maskapai', 'PIC Customer', 'Engine Scope',
-    'Subject', 'Part Number', 'Serial Number', 'Estimasi Biaya (USD)',
-    'Tambahan TAT (Hari)', 'Status Alur', 'Aging (Hari)', 'Tanggal Dibuat'
+    'Ticket No.', 'Category', 'Airline', 'Customer PIC', 'Engine Scope',
+    'Subject', 'Part Number', 'Serial Number', 'Estimated Cost (USD)',
+    'Additional TAT (Days)', 'Flow Stage', 'Aging (Days)', 'Created Date'
 ]);
 
 if ($stmt) {
