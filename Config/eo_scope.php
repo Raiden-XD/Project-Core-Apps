@@ -80,7 +80,7 @@ function get_eo_scopes(
     $stmt = $conn->prepare($sql);
 
     if (!$stmt) {
-        error_log('Gagal menyiapkan query EO scope: ' . $conn->error);
+        error_log('Failed to prepare the EO scope query: ' . $conn->error);
         return [];
     }
 
@@ -91,7 +91,7 @@ function get_eo_scopes(
     }
 
     if (!$stmt->execute()) {
-        error_log('Gagal mengambil EO scope: ' . $stmt->error);
+        error_log('Failed to load the EO scope: ' . $stmt->error);
         $stmt->close();
         return [];
     }
