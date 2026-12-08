@@ -13,7 +13,7 @@ if (($user['role'] ?? '') !== 'admin') {
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && !verify_csrf_token($_POST['csrf_token'] ?? null)) {
     http_response_code(403);
-    exit("Token keamanan tidak valid. Silakan muat ulang halaman.");
+    exit("Invalid security token. Please reload the page.");
 }
 
 $message = "";
@@ -197,7 +197,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
         !filter_var($eo_email, FILTER_VALIDATE_EMAIL) ||
         strlen($eo_pass) < 6
     ) {
-        $error = "Lengkapi nama, email yang valid, dan password minimal 6 karakter.";
+        $error = "Please enter a name, a valid email address, and a password of at least 6 characters.";
 
     } else {
 
@@ -210,7 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
 
         if (!$cek) {
 
-            $error = "Query gagal: " . htmlspecialchars($conn->error);
+            $error = "Query failed: " . htmlspecialchars($conn->error);
 
         } else {
 
@@ -219,7 +219,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
 
             if ($cek->get_result()->num_rows > 0) {
 
-                $error = "Email tersebut sudah terdaftar di sistem.";
+                $error = "This email address is already registered in the system.";
 
             } else {
 
@@ -233,7 +233,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
 
                 if (!$ins) {
 
-                    $error = "Gagal menyiapkan insert akun: " . htmlspecialchars($conn->error);
+                    $error = "Failed to prepare account insertion: " . htmlspecialchars($conn->error);
 
                 } else {
 
@@ -246,9 +246,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
                     );
 
                     if ($ins->execute()) {
-                        $message = "Akun GMF Staff / EO berhasil dibuat.";
+                        $message = "GMF Staff / EO account created successfully.";
                     } else {
-                        $error = "Gagal menyimpan akun: " . htmlspecialchars($ins->error);
+                        $error = "Failed to save account: " . htmlspecialchars($ins->error);
                     }
 
                     $ins->close();
@@ -295,7 +295,7 @@ if (
 
         if (!$assignment) {
 
-            $error = "Penugasan tidak ditemukan.";
+            $error = "Assignment not found.";
 
         } elseif ((int)$assignment['is_active'] === 1) {
 
@@ -312,12 +312,12 @@ if (
 
                 if ($off->execute()) {
 
-                    $message = "Penugasan #" . $aid .
-                        " berhasil dinonaktifkan. PIC dan Engine dapat dipilih kembali.";
+                    $message = "Assignment #" . $aid .
+                        " has been deactivated. The PIC and Engine can be selected again.";
 
                 } else {
 
-                    $error = "Gagal menonaktifkan penugasan.";
+                    $error = "Failed to deactivate assignment.";
                 }
 
                 $off->close();
@@ -357,7 +357,7 @@ if (
 
             if (!empty($conflict)) {
 
-                $error = "Salah satu Engine pada penugasan ini sudah memiliki EO aktif pada penugasan lain.";
+                $error = "One of the Engines in this assignment already has an active EO in another assignment.";
 
             } else {
 
@@ -373,9 +373,9 @@ if (
                     $on->bind_param("i", $aid);
 
                     if ($on->execute()) {
-                        $message = "Penugasan #" . $aid . " berhasil diaktifkan kembali.";
+                        $message = "Assignment #" . $aid . " has been reactivated.";
                     } else {
-                        $error = "Gagal mengaktifkan penugasan.";
+                        $error = "Failed to reactivate assignment.";
                     }
 
                     $on->close();
@@ -478,14 +478,14 @@ if (
         $engine_scope === ''
     ) {
 
-        $error = "Pilih akun GMF Staff / EO, maskapai, dan satu Engine Scope yang valid.";
+        $error = "Select a GMF Staff / EO account, an airline, and one valid Engine Scope.";
 
     } elseif (
         $pic_id > 0 &&
         (!$pic_row || (int)$pic_row['is_active'] !== 1)
     ) {
 
-        $error = "PIC tidak valid, tidak aktif, atau bukan milik maskapai yang dipilih.";
+        $error = "The PIC is invalid, inactive, or does not belong to the selected airline.";
 
     } elseif (
         $pic_id > 0 &&
@@ -499,13 +499,13 @@ if (
         )
     ) {
 
-        $error = "Engine yang dipilih tidak termasuk Engine Scope milik PIC tersebut.";
+        $error = "The selected Engine is not included in this PIC’s Engine Scope.";
 
     } else {
 
         // PENTING:
         // Pemeriksaan benturan hanya berdasarkan Engine.
-        // PIC yang sama boleh mempunyai beberapa penugasan EO
+        // PIC yang sama boleh memiliki beberapa penugasan EO
         // selama Engine yang ditugaskan berbeda.
 
         $conflict = $find_conflict(
@@ -516,7 +516,7 @@ if (
 
         if (!empty($conflict)) {
 
-            $error = "Engine tersebut sudah memiliki EO aktif. Nonaktifkan penugasan lamanya sebelum menunjuk EO baru.";
+            $error = "This Engine already has an active EO. Deactivate its previous assignment before assigning a new EO.";
 
         } else {
 
@@ -538,7 +538,7 @@ if (
 
             if (!$stmt) {
 
-                $error = "Gagal menyiapkan penugasan: " .
+                $error = "Failed to prepare assignment: " .
                     htmlspecialchars($conn->error);
 
             } else {
@@ -554,11 +554,11 @@ if (
 
                 if ($stmt->execute()) {
 
-                    $message = "Scope GMF Staff / EO berhasil disimpan. Engine tersebut kini terkunci dari penunjukan EO lain. PIC masih dapat ditugaskan untuk Engine berbeda.";
+                    $message = "GMF Staff / EO scope saved successfully. This Engine is now locked against assignment to another EO. The PIC can still be assigned to a different Engine.";
 
                 } else {
 
-                    $error = "Gagal menyimpan penugasan: " .
+                    $error = "Failed to save assignment: " .
                         htmlspecialchars($stmt->error);
                 }
 
@@ -719,11 +719,11 @@ require_once "Partials/header.php";
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px;flex-wrap:wrap;">
 
         <h2 style="margin:0;">
-            1. Tambah Akun GMF Staff / EO
+            1. Add GMF Staff / EO Account
         </h2>
 
         <a href="index.php" class="btn btn-primary">
-            &larr; Kembali ke Daftar Tiket
+            &larr; Back to Ticket List
         </a>
 
     </div>
@@ -735,29 +735,29 @@ require_once "Partials/header.php";
         <div class="grid">
 
             <div>
-                <label>Nama GMF Staff / EO</label>
+                <label>GMF Staff / EO Name</label>
 
                 <input
                     type="text"
                     name="eo_name"
                     required
-                    placeholder="Contoh: Raka GMF"
+                    placeholder="Example: Raka GMF"
                 >
             </div>
 
             <div>
-                <label>Email Login GMF Staff / EO</label>
+                <label>GMF Staff / EO Login Email</label>
 
                 <input
                     type="email"
                     name="eo_email"
                     required
-                    placeholder="Contoh: raka.eo@gmf.local"
+                    placeholder="Example: raka.eo@gmf.local"
                 >
             </div>
 
             <div>
-                <label>Password Awal (Min. 6 karakter)</label>
+                <label>Initial Password (Min. 6 characters)</label>
 
                 <input
                     type="password"
@@ -777,7 +777,7 @@ require_once "Partials/header.php";
             name="add_eo_account"
             class="btn-approve"
         >
-            + Buat Akun GMF Staff / EO
+            + Create GMF Staff / EO Account
         </button>
 
     </form>
@@ -792,14 +792,14 @@ require_once "Partials/header.php";
 <div class="card">
 
     <h2 style="margin-top:0;">
-        2. Atur Scope Penugasan GMF Staff / EO
+        2. Configure GMF Staff / EO Assignment Scope
     </h2>
 
     <p style="font-size:13px;color:#475569;margin-top:-4px;">
 
-        Setiap Engine hanya dapat memiliki satu penugasan EO aktif.
-        Satu PIC dapat memiliki beberapa Engine dan masing-masing
-        Engine dapat ditugaskan kepada EO yang berbeda.
+        Each Engine can have only one active EO assignment.
+        A PIC can have multiple Engines, and each Engine
+        can be assigned to a different EO.
 
     </p>
 
@@ -811,12 +811,12 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Akun GMF Staff / EO</label>
+                <label>GMF Staff / EO Account</label>
 
                 <select name="user_id" required>
 
                     <option value="">
-                        -- Pilih Akun GMF Staff / EO --
+                        -- Select GMF Staff / EO Account --
                     </option>
 
                     <?php foreach ($eo_users as $eu): ?>
@@ -837,7 +837,7 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Maskapai / Customer</label>
+                <label>Airline / Customer</label>
 
                 <select
                     name="customer_id"
@@ -846,7 +846,7 @@ require_once "Partials/header.php";
                 >
 
                     <option value="">
-                        -- Pilih Maskapai --
+                        -- Select Airline --
                     </option>
 
                     <?php foreach ($customers as $c): ?>
@@ -866,7 +866,7 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>PIC Customer (Opsional)</label>
+                <label>Customer PIC (Optional)</label>
 
                 <select
                     name="customer_pic_id"
@@ -874,7 +874,7 @@ require_once "Partials/header.php";
                 >
 
                     <option value="">
-                        -- Pilih PIC yang masih memiliki Engine tersedia --
+                        -- Select a PIC with available Engines --
                     </option>
 
                 </select>
@@ -893,7 +893,7 @@ require_once "Partials/header.php";
                 >
 
                     <option value="">
-                        -- Pilih Engine yang belum ditugaskan --
+                        -- Select an unassigned Engine --
                     </option>
 
                 </select>
@@ -903,12 +903,12 @@ require_once "Partials/header.php";
 
             <div>
 
-                <label>Kategori (Opsional)</label>
+                <label>Category (Optional)</label>
 
                 <select name="category">
 
                     <option value="">
-                        -- Semua Kategori --
+                        -- All Categories --
                     </option>
 
                     <option value="PO Procurement">
@@ -936,7 +936,7 @@ require_once "Partials/header.php";
             name="save_eo_assignment"
             class="btn-primary"
         >
-            + Simpan Scope GMF Staff / EO
+            + Save GMF Staff / EO Scope
         </button>
 
     </form>
@@ -951,7 +951,7 @@ require_once "Partials/header.php";
 <div class="card">
 
     <h2>
-        Daftar Akun GMF Staff / EO
+        GMF Staff / EO Account List
     </h2>
 
     <table>
@@ -960,7 +960,7 @@ require_once "Partials/header.php";
 
             <tr>
                 <th>ID</th>
-                <th>Nama GMF Staff / EO</th>
+                <th>GMF Staff / EO Name</th>
                 <th>Email Login</th>
             </tr>
 
@@ -972,7 +972,7 @@ require_once "Partials/header.php";
 
             <tr>
                 <td colspan="3">
-                    Belum ada akun GMF Staff / EO terdaftar.
+                    No GMF Staff / EO accounts have been registered.
                 </td>
             </tr>
 
@@ -1016,7 +1016,7 @@ require_once "Partials/header.php";
 <div class="card">
 
     <h2>
-        Daftar Scope GMF Staff / EO
+        GMF Staff / EO Scope List
     </h2>
 
     <table>
@@ -1026,12 +1026,12 @@ require_once "Partials/header.php";
             <tr>
 
                 <th>GMF Staff / EO</th>
-                <th>Maskapai / Customer</th>
+                <th>Airline / Customer</th>
                 <th>PIC Scope</th>
                 <th>Engine Scope</th>
-                <th>Kategori</th>
+                <th>Category</th>
                 <th>Status</th>
-                <th>Aksi</th>
+                <th>Action</th>
 
             </tr>
 
@@ -1088,7 +1088,7 @@ require_once "Partials/header.php";
                         <?php else: ?>
 
                             <small style="color:#6b7280;">
-                                Semua PIC sesuai Engine Scope
+                                All PICs within Engine Scope
                             </small>
 
                         <?php endif; ?>
@@ -1099,7 +1099,7 @@ require_once "Partials/header.php";
                     <td>
 
                         <?= htmlspecialchars(
-                            $a['engine_scope'] ?: 'Semua Engine'
+                            $a['engine_scope'] ?: 'All Engines'
                         ) ?>
 
                     </td>
@@ -1108,7 +1108,7 @@ require_once "Partials/header.php";
                     <td>
 
                         <?= htmlspecialchars(
-                            $a['category'] ?: 'Semua Kategori'
+                            $a['category'] ?: 'All Categories'
                         ) ?>
 
                     </td>
@@ -1122,7 +1122,7 @@ require_once "Partials/header.php";
                                 class="badge"
                                 style="background:#dcfce7;color:#166534;"
                             >
-                                Aktif
+                                Active
                             </span>
 
                         <?php else: ?>
@@ -1131,7 +1131,7 @@ require_once "Partials/header.php";
                                 class="badge"
                                 style="background:#fee2e2;color:#991b1b;"
                             >
-                                Nonaktif
+                                Inactive
                             </span>
 
                         <?php endif; ?>
@@ -1159,7 +1159,7 @@ require_once "Partials/header.php";
 
                                 <?= (
                                     (int)$a['is_active'] === 1
-                                ) ? 'Nonaktifkan' : 'Aktifkan' ?>
+                                ) ? 'Deactivate' : 'Activate' ?>
 
                             </button>
 
@@ -1176,7 +1176,7 @@ require_once "Partials/header.php";
             <tr>
 
                 <td colspan="7">
-                    Belum ada scope penugasan GMF Staff / EO.
+                    No GMF Staff / EO assignment scopes are available.
                 </td>
 
             </tr>
@@ -1243,7 +1243,7 @@ function renderEngineOptions(customerId, selectedPicId = '') {
     addOption(
         eoEngineSelect,
         '',
-        '-- Pilih Engine yang belum ditugaskan --'
+        '-- Select an unassigned Engine --'
     );
 
     let engines = eoEnginesByCustomer[customerId] || [];
@@ -1282,7 +1282,7 @@ function renderPicOptions(customerId) {
     addOption(
         eoPicSelect,
         '',
-        '-- PIC Opsional --'
+        '-- Optional PIC --'
     );
 
     const pics = eoPicsByCustomer[customerId] || [];
