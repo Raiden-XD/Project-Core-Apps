@@ -272,3 +272,19 @@ function eo_can_use_customer_and_engine(
 
     return false;
 }
+
+function eo_engine_type_from_scope(string $engine_scope): string
+{
+    if (!preg_match('/CFM\s*-?\s*56\s*[-\s]\s*([357])([A-Za-z]?)/i', $engine_scope, $m, PREG_OFFSET_CAPTURE)) {
+        return '';
+    }
+    $family = $m[1][0];
+    $letter = strtoupper($m[2][0]);
+    $end = $m[0][1] + strlen($m[0][0]);
+    $next = substr($engine_scope, $end, 1);
+    // "CFM56-35" bukan tipe yang valid: angka langsung setelah angka seri.
+    if ($letter === '' && $next !== '' && ctype_digit($next)) {
+        return '';
+    }
+    return 'CFM56-' . $family . $letter;
+}
