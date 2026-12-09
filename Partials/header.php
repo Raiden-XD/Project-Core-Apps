@@ -44,6 +44,9 @@ $user = function_exists('current_user') ? current_user() : null;
             </span>
             <a href="landing.php" class="btn btn-primary">Main Menu</a>
             <a href="index.php" class="btn btn-send">Ticket List / Summary</a>
+            <?php if (in_array($user['role'], ['admin', 'gmf_staff'], true)): ?>
+                <a href="engine_wip.php" class="btn btn-primary">Engine WIP Mapping</a>
+            <?php endif; ?>
             <?php if ($user['role'] === 'admin'): ?>
                 <a href="manage_customers.php" class="btn btn-primary">+ Customer / PIC</a>
                 <a href="manage_eo.php" class="btn btn-send">+ Manage GMF Staff / EO &amp; Scope</a>
