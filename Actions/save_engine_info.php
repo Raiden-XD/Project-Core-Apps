@@ -63,8 +63,13 @@ if ($esn !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 _\/\-]{0,49}$/', $esn)) 
 }
 $esn = $esn === '' ? null : $esn;
 
-$engine_type = strtoupper(trim((string)($_POST['engine_type'] ?? '')));
-if ($engine_type !== '' && !preg_match('/^[A-Z0-9][A-Z0-9 \/\-]{0,29}$/', $engine_type)) {
+// Engine Type mengikuti nama Engine Scope. Hanya disimpan bila EO sengaja menggantinya;
+// bila sama dengan Engine Scope, disimpan kosong supaya tetap mengikuti data Manage EO.
+$engine_type = trim((string)($_POST['engine_type'] ?? ''));
+if ($engine_type !== '' && strcasecmp($engine_type, $engine_scope) === 0) {
+    $engine_type = '';
+}
+if ($engine_type !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 \/\-\.\(\)]{0,29}$/', $engine_type)) {
     engine_info_back('invalid');
 }
 $engine_type = $engine_type === '' ? null : $engine_type;
