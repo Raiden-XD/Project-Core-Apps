@@ -12,6 +12,7 @@ $is_admin    = ($role === 'admin');
 $is_gmf_eo   = ($role === 'gmf_staff');
 $is_customer = ($role === 'customer');
 
+// Kumpulkan daftar scope mesin (customer_id + engine_scope + company_name) sesuai role
 $scopes = [];
 $scope_map = [];
 
@@ -325,12 +326,6 @@ if (isset($ei_msgs[$ei_flash])):
     <div style="margin-bottom:14px;padding:10px 14px;border-radius:8px;background:<?= $ei_msgs[$ei_flash][0] ?>;color:<?= $ei_msgs[$ei_flash][1] ?>;"><?= htmlspecialchars($ei_msgs[$ei_flash][2]) ?></div>
 <?php endif; ?>
 
-<datalist id="engine-type-list">
-    <?php foreach (['CFM56-7B', 'CFM56-5B', 'CFM56-5C', 'CFM56-3B', 'CFM56-3C'] as $et_opt): ?>
-        <option value="<?= $et_opt ?>"></option>
-    <?php endforeach; ?>
-</datalist>
-
 <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
         <div>
@@ -458,8 +453,7 @@ if (isset($ei_msgs[$ei_flash])):
                                 <?php if ($et_stored === '' && $et_val !== ''): ?>
                                     <small style="color:#0369a1;">Auto-filled from Engine Scope</small>
                                 <?php endif; ?>
-                                <input type="text" name="engine_type" maxlength="30" list="engine-type-list"
-                                       value="<?= htmlspecialchars($et_val) ?>" placeholder="e.g. CFM56-7B">
+                                <input type="text" name="engine_type" value="<?= htmlspecialchars($et_val) ?>" placeholder="Follows the Engine Scope">
                             </label>
                             <label>Priority Tier
                                 <select name="priority_tier">
