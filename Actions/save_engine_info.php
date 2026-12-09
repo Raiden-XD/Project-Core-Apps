@@ -1,0 +1,123 @@
+<?php
+require_once "../Config/db.php";
+require_once "../Config/auth.php";
+require_once "../Config/security.php";
+require_once "../Config/eo_scope.php";
+require_login();
+
+$user = current_user();
+$role = $user['role'] ?? '';
+
+function engine_info_back(string $result): void
+{
+    $allowed = ['saved', 'invalid', 'denied', 'error', 'dates', 'nocolumns'];
+    if (!in_array($result, $allowed, true)) {
+        $result = 'error';
+    }
+    header("Location: ../landing.php?engine_info=" . $result);
+    exit;
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
+    header("Location: ../landing.php");
+    exit;
+}
+if (!verify_csrf_token($_POST['csrf_token'] ?? null)) {
+    http_response_code(403);
+    exit("Invalid security token. Please go back and reload the page.");
+}
+if (!in_array($role, ['admin', 'gmf_staff'], true)) {
+    http_response_code(403);
+    exit("Access denied.");
+}
+
+$customer_id  = (int)($_POST['customer_id'] ?? 0);
+$engine_scope = trim((string)($_POST['engine_scope'] ?? ''));
+if ($customer_id <= 0 || $engine_scope === '' || mb_strlen($engine_scope) > 100) {
+    engine_info_back('invalid');
+}
+
+// Hak akses: admin bebas; GMF staff hanya untuk engine pada assignment aktifnya.
+if ($role === 'gmf_staff') {
+    $scopes = get_eo_scopes($conn, (int)$user['id']);
+    if (!eo_can_use_customer_and_engine($scopes, $customer_id, $engine_scope)) {
+        engine_info_back('denied');
+    }
+}
+
+$chk = $conn->prepare("SELECT id FROM customers WHERE id = ? LIMIT 1");
+if (!$chk) {
+    engine_info_back('error');
+}
+$chk->bind_param('i', $customer_id);
+$chk->execute();
+$exists = $chk->get_result()->fetch_assoc();
+$chk->close();
+if (!$exists) {
+    engine_info_back('invalid');
+}
+
+$esn = trim((string)($_POST['esn'] ?? ''));
+if ($esn !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 _\/\-]{0,49}$/', $esn)) {
+    engine_info_back('invalid');
+}
+$esn = $esn === '' ? null : $esn;
+
+$engine_type = trim((string)($_POST['engine_type'] ?? ''));
+if ($engine_type !== '' && !in_array($engine_type, ['CFM56-7', 'CFM56-5', 'CFM56-3'], true)) {
+    engine_info_back('invalid');
+}
+$engine_type = $engine_type === '' ? null : $engine_type;
+
+$parse_date = function (string $v): ?string {
+    $v = trim($v);
+    if ($v === '') {
+        return null;
+    }
+    $d = DateTime::createFromFormat('!Y-m-d', $v);
+    if (!$d || $d->format('Y-m-d') !== $v) {
+        engine_info_back('invalid');
+    }
+    return $v;
+};
+$induction = $parse_date((string)($_POST['induction_date'] ?? ''));
+$plan_serv = $parse_date((string)($_POST['plan_serviceable_date'] ?? ''));
+if ($induction !== null && $plan_serv !== null && $plan_serv < $induction) {
+    engine_info_back('dates');
+}
+
+$tier_raw = trim((string)($_POST['priority_tier'] ?? ''));
+if ($tier_raw !== '' && !in_array($tier_raw, ['1', '2', '3'], true)) {
+    engine_info_back('invalid');
+}
+$tier = $tier_raw === '' ? null : (int)$tier_raw;
+$uid  = (int)$user['id'];
+
+try {
+    $stmt = $conn->prepare(
+        "INSERT INTO engine_projects
+            (customer_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+            esn = VALUES(esn),
+            engine_type = VALUES(engine_type),
+            induction_date = VALUES(induction_date),
+            plan_serviceable_date = VALUES(plan_serviceable_date),
+            priority_tier = VALUES(priority_tier),
+            updated_by = VALUES(updated_by)"
+    );
+    if (!$stmt) {
+        error_log('save_engine_info prepare failed: ' . $conn->error);
+        engine_info_back(stripos($conn->error, 'Unknown column') !== false ? 'nocolumns' : 'error');
+    }
+    $stmt->bind_param('isssssii', $customer_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid);
+    $ok = $stmt->execute();
+    if (!$ok) {
+        error_log('save_engine_info execute failed: ' . $stmt->error);
+    }
+    $stmt->close();
+    engine_info_back($ok ? 'saved' : 'error');
+} catch (Throwable $e) {
+    error_log('save_engine_info failed: ' . $e->getMessage());
+    engine_info_back(stripos($e->getMessage(), 'Unknown column') !== false ? 'nocolumns' : 'error');
+}
