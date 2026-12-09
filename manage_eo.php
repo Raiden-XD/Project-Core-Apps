@@ -29,7 +29,6 @@ $engine_key = function (int $customer_id, string $engine) use ($norm): string {
     return $customer_id . '||' . $norm($engine);
 };
 
-// Customer dengan nama maskapai sama dipetakan ke satu ID utama.
 $customers = [];
 $name_to_canon_id = [];
 
@@ -65,7 +64,6 @@ if ($all_cust_q) {
     }
 }
 
-// Mengambil seluruh data PIC.
 $load_pic_rows = function () use ($conn, $row_to_canon_id): array {
     $rows = [];
 
@@ -93,7 +91,6 @@ $load_pic_rows = function () use ($conn, $row_to_canon_id): array {
     return $rows;
 };
 
-// Mengambil seluruh penugasan EO yang masih aktif.
 $load_active_assignments = function () use ($conn, $row_to_canon_id): array {
     $rows = [];
 
@@ -137,11 +134,6 @@ $load_active_assignments = function () use ($conn, $row_to_canon_id): array {
     return $rows;
 };
 
-// Validasi benturan penugasan berdasarkan Engine,
-// bukan berdasarkan PIC.
-//
-// Dengan demikian satu PIC boleh memiliki beberapa EO
-// selama Engine yang ditugaskan berbeda.
 $find_conflict = function (
     int $customer_id,
     int $pic_id,
@@ -163,6 +155,16 @@ $find_conflict = function (
             continue;
         }
 
+        $existing_pic_id = (int)($a['customer_pic_id'] ?? 0);
+
+        if (
+            $pic_id > 0 &&
+            $existing_pic_id > 0 &&
+            $existing_pic_id !== $pic_id
+        ) {
+            continue;
+        }
+
         foreach ($a['engines'] as $assigned_engine) {
 
             if (
@@ -181,10 +183,6 @@ $find_conflict = function (
 };
 
 $pic_rows = $load_pic_rows();
-
-// ======================================================
-// 1. MEMBUAT AKUN GMF STAFF / EO
-// ======================================================
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
 
@@ -259,10 +257,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['add_eo_account'])) {
         }
     }
 }
-
-// ======================================================
-// 2. AKTIF / NONAKTIF PENUGASAN
-// ======================================================
 
 if (
     $_SERVER['REQUEST_METHOD'] === 'POST' &&
@@ -345,7 +339,7 @@ if (
 
                 $conflict = $find_conflict(
                     $canonical_cid,
-                    0,
+                    $pic_id,
                     (string)$assigned_engine,
                     $aid
                 );
@@ -357,7 +351,7 @@ if (
 
             if (!empty($conflict)) {
 
-                $error = "One of the Engines in this assignment already has an active EO in another assignment.";
+                $error = "One of the Engines in this assignment already has an active EO for the same PIC.";
 
             } else {
 
@@ -385,10 +379,6 @@ if (
     }
 }
 
-// ======================================================
-// 3. MENYIMPAN PENUGASAN EO BARU
-// ======================================================
-
 if (
     $_SERVER['REQUEST_METHOD'] === 'POST' &&
     isset($_POST['save_eo_assignment'])
@@ -408,7 +398,6 @@ if (
 
     $selected_engines = eo_parse_engines($engine_scope);
 
-    // Satu penugasan hanya untuk satu Engine.
     $engine_scope = (count($selected_engines) === 1)
         ? $selected_engines[0]
         : '';
@@ -419,7 +408,6 @@ if (
         true
     ) ? $category : null;
 
-    // Validasi akun EO.
     $role_check = $conn->prepare("
         SELECT id
         FROM users
@@ -454,7 +442,6 @@ if (
         }
     }
 
-    // Validasi PIC berdasarkan customer.
     $pic_row = null;
 
     if ($pic_id > 0) {
@@ -503,11 +490,6 @@ if (
 
     } else {
 
-        // PENTING:
-        // Pemeriksaan benturan hanya berdasarkan Engine.
-        // PIC yang sama boleh memiliki beberapa penugasan EO
-        // selama Engine yang ditugaskan berbeda.
-
         $conflict = $find_conflict(
             $customer_id,
             $pic_id,
@@ -516,7 +498,7 @@ if (
 
         if (!empty($conflict)) {
 
-            $error = "This Engine already has an active EO. Deactivate its previous assignment before assigning a new EO.";
+            $error = "This Engine already has an active EO for the same PIC (or an assignment covering all PICs). Deactivate the previous assignment, or choose a different PIC.";
 
         } else {
 
@@ -554,7 +536,7 @@ if (
 
                 if ($stmt->execute()) {
 
-                    $message = "GMF Staff / EO scope saved successfully. This Engine is now locked against assignment to another EO. The PIC can still be assigned to a different Engine.";
+                    $message = "GMF Staff / EO scope saved successfully. This Engine is now locked for this PIC against another EO. Other PICs can still be given an EO for the same Engine type, and this PIC can still be assigned to a different Engine.";
 
                 } else {
 
@@ -568,9 +550,6 @@ if (
     }
 }
 
-// ======================================================
-// 4. MEMUAT ULANG PENUGASAN AKTIF
-// ======================================================
 
 $active_assignments = $load_active_assignments();
 
@@ -580,18 +559,22 @@ foreach ($active_assignments as $a) {
 
     foreach ($a['engines'] as $engine) {
 
-        $assigned_engine_keys[
-            $engine_key(
-                (int)$a['customer_id'],
-                (string)$engine
-            )
-        ] = true;
+        $taken_key = $engine_key(
+            (int)$a['customer_id'],
+            (string)$engine
+        );
+
+        if (!isset($assigned_engine_keys[$taken_key])) {
+            $assigned_engine_keys[$taken_key] = ['all' => false, 'pics' => []];
+        }
+
+        if ((int)($a['customer_pic_id'] ?? 0) > 0) {
+            $assigned_engine_keys[$taken_key]['pics'][(int)$a['customer_pic_id']] = true;
+        } else {
+            $assigned_engine_keys[$taken_key]['all'] = true;
+        }
     }
 }
-
-// ======================================================
-// 5. MEMBUAT DAFTAR PIC DAN ENGINE YANG TERSEDIA
-// ======================================================
 
 $engines_by_customer = [];
 $pics_by_customer = [];
@@ -615,20 +598,23 @@ foreach ($pic_rows as $p) {
 
         $key = $engine_key($cid, $engine);
 
-        // Hanya Engine yang sudah ditugaskan yang disembunyikan.
-        // PIC tidak otomatis disembunyikan hanya karena salah satu
-        // Engine miliknya sudah mendapatkan EO.
 
-        if (isset($assigned_engine_keys[$key])) {
+        $taken = $assigned_engine_keys[$key] ?? null;
+
+        if (
+            $taken !== null &&
+            ($taken['all'] || isset($taken['pics'][(int)$p['id']]))
+        ) {
             continue;
         }
 
         $free_pic_engines[] = $engine;
 
-        $engines_by_customer[$cid][$norm($engine)] = $engine;
+        if ($taken === null) {
+            $engines_by_customer[$cid][$norm($engine)] = $engine;
+        }
     }
 
-    // PIC tetap muncul jika masih memiliki minimal satu Engine bebas.
     if (!empty($free_pic_engines)) {
 
         $pics_by_customer[$cid][] = [
@@ -642,15 +628,10 @@ foreach ($pic_rows as $p) {
     }
 }
 
-// Mengubah daftar Engine menjadi array biasa.
 foreach ($engines_by_customer as $cid => $engine_map) {
 
     $engines_by_customer[$cid] = array_values($engine_map);
 }
-
-// ======================================================
-// 6. MEMUAT DAFTAR AKUN EO
-// ======================================================
 
 $eo_users = [];
 
@@ -668,9 +649,6 @@ if ($eo_q) {
     }
 }
 
-// ======================================================
-// 7. MEMUAT DAFTAR SELURUH PENUGASAN
-// ======================================================
 
 $assignments = $conn->query("
     SELECT
@@ -709,10 +687,6 @@ require_once "Partials/header.php";
 
 <?php endif; ?>
 
-
-<!-- ==================================================
-     1. TAMBAH AKUN GMF STAFF / EO
-=================================================== -->
 
 <div class="card">
 
@@ -785,10 +759,6 @@ require_once "Partials/header.php";
 </div>
 
 
-<!-- ==================================================
-     2. ATUR SCOPE PENUGASAN
-=================================================== -->
-
 <div class="card">
 
     <h2 style="margin-top:0;">
@@ -797,7 +767,7 @@ require_once "Partials/header.php";
 
     <p style="font-size:13px;color:#475569;margin-top:-4px;">
 
-        Each Engine can have only one active EO assignment.
+        Each Engine can have only one active EO per PIC; the same Engine type can have different EOs under different PICs. Leave the PIC empty to cover all PICs (only possible while the Engine is not assigned to any PIC).
         A PIC can have multiple Engines, and each Engine
         can be assigned to a different EO.
 
@@ -893,7 +863,7 @@ require_once "Partials/header.php";
                 >
 
                     <option value="">
-                        -- Select an unassigned Engine --
+                        -- Select an available Engine --
                     </option>
 
                 </select>
@@ -943,10 +913,6 @@ require_once "Partials/header.php";
 
 </div>
 
-
-<!-- ==================================================
-     3. DAFTAR AKUN GMF STAFF / EO
-=================================================== -->
 
 <div class="card">
 
@@ -1009,9 +975,6 @@ require_once "Partials/header.php";
 </div>
 
 
-<!-- ==================================================
-     4. DAFTAR SCOPE GMF STAFF / EO
-=================================================== -->
 
 <div class="card">
 
@@ -1190,10 +1153,6 @@ require_once "Partials/header.php";
 </div>
 
 
-<!-- ==================================================
-     5. JAVASCRIPT DROPDOWN PIC DAN ENGINE
-=================================================== -->
-
 <script>
 
 const eoPicsByCustomer = <?= json_encode(
@@ -1222,7 +1181,6 @@ const eoCustomerSelect = document.getElementById('eo_customer_select');
 const eoEngineSelect = document.getElementById('eo_engine_select');
 
 
-// Membuat option dropdown.
 function addOption(select, value, label) {
 
     const option = document.createElement('option');
@@ -1235,7 +1193,6 @@ function addOption(select, value, label) {
 }
 
 
-// Menampilkan Engine berdasarkan PIC yang dipilih.
 function renderEngineOptions(customerId, selectedPicId = '') {
 
     eoEngineSelect.innerHTML = '';
@@ -1243,13 +1200,12 @@ function renderEngineOptions(customerId, selectedPicId = '') {
     addOption(
         eoEngineSelect,
         '',
-        '-- Select an unassigned Engine --'
+        '-- Select an available Engine --'
     );
 
     let engines = eoEnginesByCustomer[customerId] || [];
 
 
-    // Jika PIC dipilih, tampilkan hanya Engine milik PIC tersebut.
     if (selectedPicId) {
 
         const pic = (eoPicsByCustomer[customerId] || []).find(
@@ -1274,7 +1230,6 @@ function renderEngineOptions(customerId, selectedPicId = '') {
 }
 
 
-// Menampilkan seluruh PIC yang masih memiliki Engine tersedia.
 function renderPicOptions(customerId) {
 
     eoPicSelect.innerHTML = '';
@@ -1299,14 +1254,11 @@ function renderPicOptions(customerId) {
     });
 
 
-    // Jika PIC belum dipilih, tampilkan Engine yang tersedia
-    // dari seluruh PIC dalam maskapai tersebut.
     renderEngineOptions(customerId);
 
 }
 
 
-// Ketika maskapai berubah.
 eoCustomerSelect.addEventListener('change', function () {
 
     renderPicOptions(this.value);
@@ -1314,7 +1266,6 @@ eoCustomerSelect.addEventListener('change', function () {
 });
 
 
-// Ketika PIC berubah.
 eoPicSelect.addEventListener('change', function () {
 
     renderEngineOptions(
