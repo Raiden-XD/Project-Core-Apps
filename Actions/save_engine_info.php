@@ -63,8 +63,8 @@ if ($esn !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 _\/\-]{0,49}$/', $esn)) 
 }
 $esn = $esn === '' ? null : $esn;
 
-$engine_type = trim((string)($_POST['engine_type'] ?? ''));
-if ($engine_type !== '' && !in_array($engine_type, ['CFM56-7', 'CFM56-5', 'CFM56-3'], true)) {
+$engine_type = strtoupper(trim((string)($_POST['engine_type'] ?? '')));
+if ($engine_type !== '' && !preg_match('/^[A-Z0-9][A-Z0-9 \/\-]{0,29}$/', $engine_type)) {
     engine_info_back('invalid');
 }
 $engine_type = $engine_type === '' ? null : $engine_type;
