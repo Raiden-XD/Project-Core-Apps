@@ -2,6 +2,7 @@
 require_once "Config/db.php";
 require_once "Config/auth.php";
 require_once "Config/eo_scope.php";
+require_once "Config/security.php";
 require_login();
 require_once "Partials/header.php";
 
@@ -188,6 +189,29 @@ if (!empty($scopes)) {
     }
 }
 
+// Engine info (ESN, Engine Type, tanggal, tier). Kolom ini opsional: bila belum ada di database, dilewati.
+$can_edit_info = ($is_admin || $is_gmf_eo);
+if (!empty($scopes)) {
+    try {
+        $ei_q = $conn->query("SELECT customer_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier FROM engine_projects");
+        if ($ei_q) {
+            while ($ei = $ei_q->fetch_assoc()) {
+                $key = ((int)$ei['customer_id']) . '||' . strtolower(trim((string)$ei['engine_scope']));
+                if (isset($scope_map[$key])) {
+                    $idx = $scope_map[$key];
+                    $scopes[$idx]['esn'] = (string)($ei['esn'] ?? '');
+                    $scopes[$idx]['engine_type'] = (string)($ei['engine_type'] ?? '');
+                    $scopes[$idx]['induction_date'] = (string)($ei['induction_date'] ?? '');
+                    $scopes[$idx]['plan_serviceable_date'] = (string)($ei['plan_serviceable_date'] ?? '');
+                    $scopes[$idx]['priority_tier'] = (string)($ei['priority_tier'] ?? '');
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('landing engine info load failed: ' . $e->getMessage());
+    }
+}
+
 // Ringkasan progres pengerjaan per Engine Scope, bukan jumlah Ticket.
 if (!empty($scopes)) {
     $gate_q = $conn->query("SELECT customer_id, engine_scope, gate_name, gate_status, plan_days, actual_days, sort_order, id
@@ -276,7 +300,31 @@ foreach ($scopes as $sc) {
     @media (max-width: 900px) {
         .engine-grid { grid-template-columns: 1fr; }
     }
+    .engine-wrap { display: flex; flex-direction: column; gap: 8px; }
+    .engine-wrap .engine-card-link { flex: 1; }
+    .engine-info-list { list-style: none; margin: 10px 0 0 0; padding: 10px 0 0 0; border-top: 1px dashed #cbd5e1; font-size: 12px; }
+    .engine-info-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; color: #475569; }
+    .engine-edit { background: #fff; border-radius: 8px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); padding: 8px 12px; font-size: 13px; }
+    .engine-edit summary { cursor: pointer; color: #0369a1; font-weight: 600; }
+    .ei-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin: 10px 0; }
+    .ei-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #475569; }
+    .ei-grid input, .ei-grid select { padding: 6px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 13px; }
 </style>
+
+<?php
+$ei_msgs = [
+    'saved'     => ['#dcfce7', '#166534', 'Engine info saved.'],
+    'invalid'   => ['#fef2f2', '#991b1b', 'Invalid engine info. Please check the values and try again.'],
+    'dates'     => ['#fef2f2', '#991b1b', 'Plan Serviceable Date cannot be earlier than the Induction Date.'],
+    'denied'    => ['#fef2f2', '#991b1b', 'You are not assigned to that engine.'],
+    'nocolumns' => ['#fef2f2', '#991b1b', 'Engine info columns are not available in the database yet. Run the engine info SQL first.'],
+    'error'     => ['#fef2f2', '#991b1b', 'Failed to save the engine info.'],
+];
+$ei_flash = $_GET['engine_info'] ?? '';
+if (isset($ei_msgs[$ei_flash])):
+?>
+    <div style="margin-bottom:14px;padding:10px 14px;border-radius:8px;background:<?= $ei_msgs[$ei_flash][0] ?>;color:<?= $ei_msgs[$ei_flash][1] ?>;"><?= htmlspecialchars($ei_msgs[$ei_flash][2]) ?></div>
+<?php endif; ?>
 
 <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
@@ -286,7 +334,12 @@ foreach ($scopes as $sc) {
                 Track the work progress of each <strong>Engine Scope</strong>, from the gate currently in progress until all Gates are completed.
             </small>
         </div>
-        <a href="index.php" class="btn btn-primary">View All Tickets &rarr;</a>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <?php if ($can_edit_info): ?>
+                <a href="engine_wip.php" class="btn btn-send">Engine WIP Priority Mapping &rarr;</a>
+            <?php endif; ?>
+            <a href="index.php" class="btn btn-primary">View All Tickets &rarr;</a>
+        </div>
     </div>
 
     <div class="kpi-grid" style="margin-bottom:0;">
@@ -327,6 +380,7 @@ foreach ($scopes as $sc) {
             $badge_cls = $is_closed ? 'status-closed' : ($is_hold ? 'status-hold' : 'status-open');
             $ws_url    = "mro_workspace.php?engine=" . urlencode($sc['engine_scope']) . "&customer_id=" . (int)$sc['customer_id'];
             ?>
+            <div class="engine-wrap">
             <a href="<?= htmlspecialchars($ws_url) ?>" class="engine-card-link">
                 <div class="engine-card" style="border-top-color: <?= $top_color ?>;">
                     <div>
@@ -352,6 +406,19 @@ foreach ($scopes as $sc) {
                             <li><span>Gate in progress</span><strong><?= htmlspecialchars($sc['active_gate_name']) ?></strong></li>
                             <li><span>Next gate</span><strong><?= htmlspecialchars($sc['next_gate_name']) ?></strong></li>
                         </ul>
+                        <?php
+                        $fmt_d = function ($d) { return $d !== '' && $d !== null ? date('d M Y', strtotime($d)) : '-'; };
+                        $tier_lbl = ['1' => '1st', '2' => '2nd', '3' => '3rd'];
+                        ?>
+                        <ul class="engine-info-list">
+                            <li><span>ESN</span><strong><?= htmlspecialchars(($sc['esn'] ?? '') !== '' ? $sc['esn'] : '-') ?></strong></li>
+                            <li><span>Engine Type</span><strong><?= htmlspecialchars(($sc['engine_type'] ?? '') !== '' ? $sc['engine_type'] : '-') ?></strong></li>
+                            <li><span>Induction Date</span><strong><?= htmlspecialchars($fmt_d($sc['induction_date'] ?? '')) ?></strong></li>
+                            <li><span>Plan Serviceable Date</span><strong><?= htmlspecialchars($fmt_d($sc['plan_serviceable_date'] ?? '')) ?></strong></li>
+                            <?php if ($can_edit_info): ?>
+                                <li><span>Priority Tier</span><strong><?= htmlspecialchars($tier_lbl[$sc['priority_tier'] ?? ''] ?? '-') ?></strong></li>
+                            <?php endif; ?>
+                        </ul>
                     </div>
 
                     <div>
@@ -366,6 +433,48 @@ foreach ($scopes as $sc) {
                     </div>
                 </div>
             </a>
+            <?php if ($can_edit_info): ?>
+                <details class="engine-edit">
+                    <summary>Edit Engine Info</summary>
+                    <form method="POST" action="Actions/save_engine_info.php">
+                        <?= csrf_field() ?>
+                        <input type="hidden" name="customer_id" value="<?= (int)$sc['customer_id'] ?>">
+                        <input type="hidden" name="engine_scope" value="<?= htmlspecialchars($sc['engine_scope']) ?>">
+                        <div class="ei-grid">
+                            <label>Customer
+                                <input type="text" value="<?= htmlspecialchars($sc['company_name']) ?>" readonly>
+                            </label>
+                            <label>ESN
+                                <input type="text" name="esn" maxlength="50" value="<?= htmlspecialchars($sc['esn'] ?? '') ?>" placeholder="e.g. 01234">
+                            </label>
+                            <label>Engine Type
+                                <select name="engine_type">
+                                    <option value="">-- Select --</option>
+                                    <?php foreach (['CFM56-7', 'CFM56-5', 'CFM56-3'] as $et): ?>
+                                        <option value="<?= $et ?>" <?= ($sc['engine_type'] ?? '') === $et ? 'selected' : '' ?>><?= $et ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label>Priority Tier
+                                <select name="priority_tier">
+                                    <option value="">Not set</option>
+                                    <?php foreach (['1' => '1st Tier', '2' => '2nd Tier', '3' => '3rd Tier'] as $tv => $tl): ?>
+                                        <option value="<?= $tv ?>" <?= ($sc['priority_tier'] ?? '') === (string)$tv ? 'selected' : '' ?>><?= $tl ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </label>
+                            <label>Induction Date
+                                <input type="date" name="induction_date" value="<?= htmlspecialchars($sc['induction_date'] ?? '') ?>">
+                            </label>
+                            <label>Plan Serviceable Date
+                                <input type="date" name="plan_serviceable_date" value="<?= htmlspecialchars($sc['plan_serviceable_date'] ?? '') ?>">
+                            </label>
+                        </div>
+                        <button type="submit" class="btn btn-primary">Save Engine Info</button>
+                    </form>
+                </details>
+            <?php endif; ?>
+            </div>
         <?php endforeach; ?>
     </div>
 <?php endif; ?>
