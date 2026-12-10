@@ -7,11 +7,21 @@ app_session_start();
 
 $error = '';
 
+/*
+|--------------------------------------------------------------------------
+| Jika pengguna sudah login, arahkan ke landing page.
+|--------------------------------------------------------------------------
+*/
 if (!empty($_SESSION['user_id'])) {
     header("Location: landing.php");
     exit;
 }
 
+/*
+|--------------------------------------------------------------------------
+| Proses login
+|--------------------------------------------------------------------------
+*/
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $email = trim($_POST['email'] ?? '');
@@ -27,6 +37,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     } else {
 
+        /*
+        |--------------------------------------------------------------------------
+        | Ambil akun dan mapping Customer PIC.
+        |--------------------------------------------------------------------------
+        | Kolom users.customer_pic_id harus sudah ditambahkan melalui migrasi DB.
+        |--------------------------------------------------------------------------
+        */
         $sql = "
             SELECT
                 u.id,
@@ -122,6 +139,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     $role = strtolower(trim($user['role'] ?? ''));
 
+                    /*
+                    |--------------------------------------------------------------------------
+                    | Validasi role
+                    |--------------------------------------------------------------------------
+                    */
                     $allowed_roles = [
                         'admin',
                         'gmf_staff',
@@ -134,8 +156,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                     } else {
 
+                        /*
+                        |--------------------------------------------------------------------------
+                        | Validasi khusus Customer PIC
+                        |--------------------------------------------------------------------------
+                        */
                         if ($role === 'customer') {
 
+                            // customer_pic_id boleh masih kosong: akun yang dibuat lewat Manage Customers belum
+                            // tersambung ke PIC, dan penyambungannya dilakukan otomatis di bawah (mapped_pic_id).
                             if (
                                 empty($user['customer_id']) ||
                                 empty($user['mapped_pic_id'])
@@ -155,9 +184,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                             } else {
 
+                                /*
+                                |--------------------------------------------------------------------------
+                                | Login berhasil untuk Customer PIC.
+                                |--------------------------------------------------------------------------
+                                */
                                 $customer_pic_id = (int)$user['mapped_pic_id'];
                                 $engine_scope = trim($user['pic_engine_scope']);
 
+                                // Simpan mapping otomatis agar akun tidak perlu dicocokkan ulang.
                                 if (empty($user['customer_pic_id'])) {
                                     $map_stmt = $conn->prepare("
                                         UPDATE users
@@ -191,15 +226,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                         } else {
 
+                            /*
+                            |--------------------------------------------------------------------------
+                            | Admin dan GMF Staff.
+                            |--------------------------------------------------------------------------
+                            */
                             $customer_pic_id = null;
                             $engine_scope = trim($user['engine_scope'] ?? '');
 
                         }
 
+                        /*
+                        |--------------------------------------------------------------------------
+                        | Buat session jika seluruh validasi berhasil.
+                        |--------------------------------------------------------------------------
+                        */
                         if ($error === '') {
 
                             session_regenerate_id(true);
 
+                            // Bersihkan session lama.
                             unset(
                                 $_SESSION['user_id'],
                                 $_SESSION['user_name'],
@@ -211,17 +257,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                                 $_SESSION['user_is_active']
                             );
 
+                            // Session utama.
                             $_SESSION['user_id'] = (int)$user['id'];
                             $_SESSION['user_name'] = $user['name'];
                             $_SESSION['user_email'] = $user['email'];
                             $_SESSION['user_role'] = $role;
 
+                            // Session customer.
                             $_SESSION['customer_id'] = !empty($user['customer_id'])
                                 ? (int)$user['customer_id']
                                 : null;
 
+                            // Session Customer PIC.
                             $_SESSION['customer_pic_id'] = $customer_pic_id;
 
+                            // Engine scope.
                             $_SESSION['engine_scope'] = $engine_scope;
 
                             $_SESSION['user_is_active'] = 1;
