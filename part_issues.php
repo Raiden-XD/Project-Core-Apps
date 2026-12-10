@@ -13,6 +13,7 @@ $is_customer = $role === 'customer';
 $can_create = $is_admin || $is_gmf;
 $actor = trim((string)($user['name'] ?? 'User'));
 $requested_customer = (int)($_GET['customer_id'] ?? $_POST['customer_id'] ?? 0);
+$requested_pic = (int)($_GET['pic_id'] ?? $_POST['customer_pic_id'] ?? 0);
 $requested_engine = trim((string)($_GET['engine'] ?? $_POST['engine_scope'] ?? ''));
 $requested_gate = (int)($_GET['gate_id'] ?? $_POST['gate_id'] ?? 0);
 $flash = '';
@@ -20,13 +21,15 @@ $error = '';
 
 $gmf_scopes = $is_gmf ? get_eo_scopes($conn, (int)$user['id']) : [];
 
-function part_issue_scope_allowed(mysqli $conn, array $user, string $role, array $gmf_scopes, int $customer_id, string $engine_scope): bool {
+function part_issue_scope_allowed(mysqli $conn, array $user, string $role, array $gmf_scopes, int $customer_id, string $engine_scope, int $req_pic_id = 0): bool {
     if ($customer_id <= 0 || trim($engine_scope) === '') return false;
     if ($role === 'admin') return true;
-    if ($role === 'gmf_staff') return eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope);
+    if ($role === 'gmf_staff') return eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope, $req_pic_id);
     if ($role !== 'customer' || (int)($user['customer_id'] ?? 0) !== $customer_id || empty($user['customer_pic_id'])) return false;
 
     $pic_id = (int)$user['customer_pic_id'];
+    // Container dipisah per PIC: PIC hanya boleh mengakses part issue miliknya sendiri.
+    if ($req_pic_id !== $pic_id) return false;
     $q = $conn->prepare('SELECT engine_scope, engine_or_scope FROM customer_pics WHERE id = ? AND customer_id = ? AND is_active = 1 LIMIT 1');
     if (!$q) return false;
     $q->bind_param('ii', $pic_id, $customer_id);
@@ -57,6 +60,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         exit('Customer PIC accounts can only view the part findings history.');
     } else {
         $customer_id = (int)($_POST['customer_id'] ?? 0);
+        $post_pic_id = (int)($_POST['customer_pic_id'] ?? 0);
         $engine_scope = trim((string)($_POST['engine_scope'] ?? ''));
         $gate_id = (int)($_POST['gate_id'] ?? 0);
         $part_number = strtoupper(trim((string)($_POST['part_number'] ?? '')));
@@ -66,29 +70,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $part_condition = trim((string)($_POST['part_condition'] ?? ''));
         $description = trim((string)($_POST['description'] ?? ''));
 
-        if (!part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, $customer_id, $engine_scope)) {
+        if (!part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, $customer_id, $engine_scope, $post_pic_id)) {
             $error = 'You do not have access to that Engine Scope.';
         } elseif ($gate_id <= 0 || $part_number === '' || $part_name === '' || $defect_category === '' || $part_condition === '' || $description === '') {
             $error = 'Complete the active Gate, Part Number, part name, finding category, condition, and problem description.';
         } else {
-            $gate_q = $conn->prepare("SELECT id FROM engine_tat_items WHERE id = ? AND customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' LIMIT 1");
-            $gate_q->bind_param('iis', $gate_id, $customer_id, $engine_scope);
+            $gate_q = $conn->prepare("SELECT id FROM engine_tat_items WHERE id = ? AND customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' LIMIT 1");
+            $gate_q->bind_param('iiis', $gate_id, $customer_id, $post_pic_id, $engine_scope);
             $gate_q->execute();
             $gate_ok = (bool)$gate_q->get_result()->fetch_assoc();
             $gate_q->close();
             if (!$gate_ok) {
                 $error = 'Findings can only be recorded on a Gate that is Active and matches the Engine Scope.';
             } else {
-                $ins = $conn->prepare("INSERT INTO part_issues (customer_id, engine_scope, gate_id, part_number, serial_number, part_name, defect_category, part_condition, description, status, reported_by_user_id, reported_by_name) VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, 'Open', ?, ?)");
+                $ins = $conn->prepare("INSERT INTO part_issues (customer_id, customer_pic_id, engine_scope, gate_id, part_number, serial_number, part_name, defect_category, part_condition, description, status, reported_by_user_id, reported_by_name) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, 'Open', ?, ?)");
                 if (!$ins) {
                     $error = 'Failed to prepare saving the finding: ' . htmlspecialchars($conn->error);
                 } else {
                     $uid = (int)$user['id'];
-                    $ins->bind_param('isissssssis', $customer_id, $engine_scope, $gate_id, $part_number, $serial_number, $part_name, $defect_category, $part_condition, $description, $uid, $actor);
+                    $ins->bind_param('iisissssssis', $customer_id, $post_pic_id, $engine_scope, $gate_id, $part_number, $serial_number, $part_name, $defect_category, $part_condition, $description, $uid, $actor);
                     if ($ins->execute()) {
                         $new_id = (int)$ins->insert_id;
                         $flash = 'Part finding #' . $new_id . ' recorded successfully.';
                         $requested_customer = $customer_id;
+                        $requested_pic = $post_pic_id;
                         $requested_engine = $engine_scope;
                         $requested_gate = $gate_id;
                     } else {
@@ -105,16 +110,16 @@ $issues = [];
 $res = $conn->query('SELECT p.*, c.company_name, g.gate_name FROM part_issues p LEFT JOIN customers c ON c.id = p.customer_id LEFT JOIN engine_tat_items g ON g.id = p.gate_id ORDER BY p.created_at DESC, p.id DESC LIMIT 1000');
 if ($res) {
     while ($row = $res->fetch_assoc()) {
-        if (part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, (int)$row['customer_id'], (string)$row['engine_scope'])) {
+        if (part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, (int)$row['customer_id'], (string)$row['engine_scope'], (int)$row['customer_pic_id'])) {
             $issues[] = $row;
         }
     }
 }
 
 $active_gates = [];
-if ($requested_customer > 0 && $requested_engine !== '' && $can_create && part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, $requested_customer, $requested_engine)) {
-    $qg = $conn->prepare("SELECT id, gate_name FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' ORDER BY sort_order, id");
-    $qg->bind_param('is', $requested_customer, $requested_engine);
+if ($requested_customer > 0 && $requested_engine !== '' && $can_create && part_issue_scope_allowed($conn, $user, $role, $gmf_scopes, $requested_customer, $requested_engine, $requested_pic)) {
+    $qg = $conn->prepare("SELECT id, gate_name FROM engine_tat_items WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' ORDER BY sort_order, id");
+    $qg->bind_param('iis', $requested_customer, $requested_pic, $requested_engine);
     $qg->execute();
     $rg = $qg->get_result();
     while ($g = $rg->fetch_assoc()) $active_gates[] = $g;
@@ -130,7 +135,7 @@ include __DIR__ . '/Partials/header.php';
 <div class="part-wrap">
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px">
         <div><h2 style="margin:0">PART ISSUE TRACKING</h2><div class="part-muted">Recording of part findings during the Engine MRO process and tracing of history across Engines.</div></div>
-        <a href="<?= htmlspecialchars('mro_workspace.php?engine=' . urlencode($requested_engine) . '&customer_id=' . $requested_customer . '&tab=work_center_diary&gate_id=' . $requested_gate) ?>" style="text-decoration:none">← Kembali ke Work Daily</a>
+        <a href="<?= htmlspecialchars('mro_workspace.php?engine=' . urlencode($requested_engine) . '&customer_id=' . $requested_customer . '&pic_id=' . $requested_pic . '&tab=work_center_diary&gate_id=' . $requested_gate) ?>" style="text-decoration:none">← Kembali ke Work Daily</a>
     </div>
     <?php if ($flash): ?><div class="part-alert"><?= htmlspecialchars($flash) ?></div><?php endif; ?>
     <?php if ($error): ?><div class="part-alert part-error"><?= htmlspecialchars($error) ?></div><?php endif; ?>
@@ -145,6 +150,7 @@ include __DIR__ . '/Partials/header.php';
         <form method="post">
             <?= csrf_field() ?>
             <input type="hidden" name="customer_id" value="<?= (int)$requested_customer ?>">
+            <input type="hidden" name="customer_pic_id" value="<?= (int)$requested_pic ?>">
             <input type="hidden" name="engine_scope" value="<?= htmlspecialchars($requested_engine) ?>">
             <div class="part-grid">
                 <div><label>Active Gate</label><select name="gate_id" required><?php foreach ($active_gates as $gate): ?><option value="<?= (int)$gate['id'] ?>" <?= (int)$gate['id'] === $requested_gate ? 'selected' : '' ?>><?= htmlspecialchars($gate['gate_name']) ?></option><?php endforeach; ?></select></div>
