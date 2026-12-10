@@ -202,7 +202,7 @@ $export_url = "export_tickets.php" . ($export_query !== '' ? "?" . $export_query
                     <?php
                     $eng_label = trim((string)($tk['engine_scope'] ?? '')) ?: 'General / Unassigned Engine';
                     $cid_tk    = (int)$tk['customer_id'];
-                    $ws_link   = "mro_workspace.php?engine=" . urlencode($eng_label) . "&customer_id=" . $cid_tk . "&tab=action_customer";
+                    $ws_link   = "mro_workspace.php?engine=" . urlencode($eng_label) . "&customer_id=" . $cid_tk . "&pic_id=" . (int)($tk['customer_pic_id'] ?? 0) . "&tab=action_customer";
                     ?>
                     <tr>
                         <td><strong><?= htmlspecialchars($tk['ticket_number']) ?></strong></td>
