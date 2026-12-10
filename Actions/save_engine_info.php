@@ -32,15 +32,16 @@ if (!in_array($role, ['admin', 'gmf_staff'], true)) {
 }
 
 $customer_id  = (int)($_POST['customer_id'] ?? 0);
+$pic_id       = (int)($_POST['customer_pic_id'] ?? 0);
 $engine_scope = trim((string)($_POST['engine_scope'] ?? ''));
-if ($customer_id <= 0 || $engine_scope === '' || mb_strlen($engine_scope) > 100) {
+if ($customer_id <= 0 || $pic_id < 0 || $engine_scope === '' || mb_strlen($engine_scope) > 100) {
     engine_info_back('invalid');
 }
 
 // Hak akses: admin bebas; GMF staff hanya untuk engine pada assignment aktifnya.
 if ($role === 'gmf_staff') {
     $scopes = get_eo_scopes($conn, (int)$user['id']);
-    if (!eo_can_use_customer_and_engine($scopes, $customer_id, $engine_scope)) {
+    if (!eo_can_use_customer_and_engine($scopes, $customer_id, $engine_scope, $pic_id)) {
         engine_info_back('denied');
     }
 }
@@ -55,6 +56,21 @@ $exists = $chk->get_result()->fetch_assoc();
 $chk->close();
 if (!$exists) {
     engine_info_back('invalid');
+}
+
+// PIC harus milik customer tersebut (0 hanya untuk customer yang belum punya PIC).
+if ($pic_id > 0) {
+    $chk_pic = $conn->prepare("SELECT id FROM customer_pics WHERE id = ? AND customer_id = ? LIMIT 1");
+    if (!$chk_pic) {
+        engine_info_back('error');
+    }
+    $chk_pic->bind_param('ii', $pic_id, $customer_id);
+    $chk_pic->execute();
+    $pic_ok = $chk_pic->get_result()->fetch_assoc();
+    $chk_pic->close();
+    if (!$pic_ok) {
+        engine_info_back('invalid');
+    }
 }
 
 $esn = trim((string)($_POST['esn'] ?? ''));
@@ -101,8 +117,8 @@ $uid  = (int)$user['id'];
 try {
     $stmt = $conn->prepare(
         "INSERT INTO engine_projects
-            (customer_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_id, customer_pic_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             esn = VALUES(esn),
             engine_type = VALUES(engine_type),
@@ -115,7 +131,7 @@ try {
         error_log('save_engine_info prepare failed: ' . $conn->error);
         engine_info_back(stripos($conn->error, 'Unknown column') !== false ? 'nocolumns' : 'error');
     }
-    $stmt->bind_param('isssssii', $customer_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid);
+    $stmt->bind_param('iisssssii', $customer_id, $pic_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid);
     $ok = $stmt->execute();
     if (!$ok) {
         error_log('save_engine_info execute failed: ' . $stmt->error);
