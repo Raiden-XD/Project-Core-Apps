@@ -425,9 +425,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
         if ($error_msg === '') {
             $status_stmt = $conn->prepare("SELECT engine_status FROM engine_projects
-                WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
+                WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
             if ($status_stmt) {
-                $status_stmt->bind_param('is', $customer_id, $selected_engine_scope);
+                $status_stmt->bind_param('iis', $customer_id, $customer_pic_id, $selected_engine_scope);
                 $status_stmt->execute();
                 $status_row = $status_stmt->get_result()->fetch_assoc();
                 $status_stmt->close();
@@ -445,7 +445,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         | OTOMATIS MENGHUBUNGKAN TICKET DENGAN GATE YANG SEDANG AKTIF
         |--------------------------------------------------------------------------
         | Gate tidak dipilih manual. Sistem mengambil Gate Active dari
-        | Customer dan Engine Scope yang sudah lolos validasi di atas.
+        | Customer, PIC, dan Engine Scope yang sudah lolos validasi di atas.
         */
 
         $active_gate_id = null;
@@ -456,6 +456,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 SELECT id
                 FROM engine_tat_items
                 WHERE customer_id = ?
+                  AND customer_pic_id = ?
                   AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                   AND gate_status = 'Active'
                 ORDER BY actual_start DESC, id DESC
@@ -466,7 +467,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 error_log('Failed to prepare the Active Gate lookup: ' . $conn->error);
                 $error_msg = 'The system failed to check the running Gate.';
             } else {
-                $gate_stmt->bind_param('is', $customer_id, $selected_engine_scope);
+                $gate_stmt->bind_param('iis', $customer_id, $customer_pic_id, $selected_engine_scope);
 
                 if (!$gate_stmt->execute()) {
                     error_log('Failed to run the Active Gate lookup: ' . $gate_stmt->error);
