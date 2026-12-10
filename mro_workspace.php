@@ -17,6 +17,8 @@ $actor_label = ($user['name'] ?? 'User') . " (" . $role . ")";
 
 $engine_scope     = trim($_GET['engine'] ?? '');
 $customer_id      = isset($_GET['customer_id']) && is_numeric($_GET['customer_id']) ? (int)$_GET['customer_id'] : 0;
+// Container engine = customer + PIC + engine scope. Setiap PIC memiliki container sendiri.
+$customer_pic_id  = isset($_GET['pic_id']) && is_numeric($_GET['pic_id']) ? (int)$_GET['pic_id'] : 0;
 $active_tab       = trim($_GET['tab'] ?? 'work_center_diary');
 $selected_gate_id = isset($_GET['gate_id']) && is_numeric($_GET['gate_id']) ? (int)$_GET['gate_id'] : 0;
 
@@ -35,6 +37,8 @@ if (!in_array($active_tab, $allowed_tabs, true)) {
 
 if ($is_customer && !empty($user['customer_id'])) {
     $customer_id = (int)$user['customer_id'];
+    // Akun Customer hanya boleh membuka container milik PIC-nya sendiri.
+    $customer_pic_id = (int)($user['customer_pic_id'] ?? 0);
 }
 
 if ($customer_id <= 0 || $engine_scope === '') {
@@ -42,13 +46,32 @@ if ($customer_id <= 0 || $engine_scope === '') {
     exit;
 }
 
+// PIC pada URL harus benar-benar milik customer tersebut. pic_id = 0 hanya sah untuk customer
+// yang belum memiliki PIC sama sekali (container "tanpa PIC", hanya admin).
+if ($customer_pic_id > 0) {
+    $q_pic_chk = $conn->prepare("SELECT id FROM customer_pics WHERE id = ? AND customer_id = ? LIMIT 1");
+    $pic_valid = false;
+    if ($q_pic_chk) {
+        $q_pic_chk->bind_param('ii', $customer_pic_id, $customer_id);
+        $q_pic_chk->execute();
+        $pic_valid = (bool)$q_pic_chk->get_result()->fetch_assoc();
+        $q_pic_chk->close();
+    }
+    if (!$pic_valid) {
+        header("Location: landing.php");
+        exit;
+    }
+} elseif (!$is_admin) {
+    header("Location: landing.php");
+    exit;
+}
+
 // Semua akun GMF non-admin hanya dapat membuka engine yang ada pada assignment aktifnya.
-// Pembukaan container cukup memvalidasi customer + engine. Pembatasan PIC diterapkan
-// saat memuat tiket dan saat memilih Customer PIC pada form tiket.
+// Pembukaan container memvalidasi customer + PIC + engine terhadap assignment aktifnya.
 $gmf_scopes = [];
 if ($is_gmf_eo) {
     $gmf_scopes = get_eo_scopes($conn, (int)$user['id']);
-    $eo_allowed = eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope);
+    $eo_allowed = eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope, $customer_pic_id);
     if (!$eo_allowed) {
         header("Location: landing.php");
         exit;
@@ -66,6 +89,18 @@ if ($q_cust) {
         $company_name = $rc['company_name'];
     }
     $q_cust->close();
+}
+
+// Nama PIC pemilik container ini (untuk ditampilkan).
+$pic_name = '';
+if ($customer_pic_id > 0) {
+    $q_picn = $conn->prepare("SELECT pic_name FROM customer_pics WHERE id = ? LIMIT 1");
+    if ($q_picn) {
+        $q_picn->bind_param("i", $customer_pic_id);
+        $q_picn->execute();
+        $pic_name = (string)(($q_picn->get_result()->fetch_assoc())['pic_name'] ?? '');
+        $q_picn->close();
+    }
 }
 
 // Skema mengikuti crm_mro_ticketing.sql + migrasi_perbaikan.sql (engine_tat_items.actual_end, FK, CHECK,
@@ -134,6 +169,7 @@ $calc_effective_days = function ($actual_start, $actual_end) use (
     $today_ymd,
     $conn,
     $customer_id,
+    $customer_pic_id,
     $engine_scope
 ): int {
     $start = $clean_date($actual_start);
@@ -151,12 +187,13 @@ $calc_effective_days = function ($actual_start, $actual_end) use (
         SELECT hold_started_on, resumed_on
         FROM engine_tat_hold_periods
         WHERE customer_id = ?
+          AND customer_pic_id = ?
           AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
           AND hold_started_on IS NOT NULL
         ORDER BY hold_started_on ASC, id ASC
     ");
     if ($q) {
-        $q->bind_param('is', $customer_id, $engine_scope);
+        $q->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
         if ($q->execute()) {
             $result = $q->get_result();
             $ranges = [];
@@ -220,12 +257,12 @@ $calc_running_days = function ($actual_start) use ($calc_effective_days, $today_
 };
 
 // Status keseluruhan mesin (Open / On Hold / Closed).
-$fetch_engine_status = function () use ($conn, $customer_id, $engine_scope): string {
-    $q = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
+$fetch_engine_status = function () use ($conn, $customer_id, $customer_pic_id, $engine_scope): string {
+    $q = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
     if (!$q) {
         return 'Open';
     }
-    $q->bind_param("is", $customer_id, $engine_scope);
+    $q->bind_param("iis", $customer_id, $customer_pic_id, $engine_scope);
     $q->execute();
     $r = $q->get_result()->fetch_assoc();
     $q->close();
@@ -233,24 +270,28 @@ $fetch_engine_status = function () use ($conn, $customer_id, $engine_scope): str
     return in_array($status, ['Open', 'On Hold', 'Closed'], true) ? $status : 'Open';
 };
 
-$write_engine_status_log = function (string $old_status, string $new_status, string $reason) use ($conn, $customer_id, $engine_scope, $user, $actor_label): void {
+$write_engine_status_log = function (string $old_status, string $new_status, string $reason) use ($conn, $customer_id, $customer_pic_id, $engine_scope, $user, $actor_label): void {
     $log = $conn->prepare("INSERT INTO engine_status_history
-        (customer_id, engine_scope, previous_status, new_status, reason, changed_by_user_id, changed_by_name)
-        VALUES (?, ?, ?, ?, ?, ?, ?)");
+        (customer_id, customer_pic_id, engine_scope, previous_status, new_status, reason, changed_by_user_id, changed_by_name)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
     if ($log) {
         $uid = (int)($user['id'] ?? 0);
-        $log->bind_param("issssis", $customer_id, $engine_scope, $old_status, $new_status, $reason, $uid, $actor_label);
+        $log->bind_param("iissssis", $customer_id, $customer_pic_id, $engine_scope, $old_status, $new_status, $reason, $uid, $actor_label);
         $ok_log = $log->execute();
         $log->close();
         if ($ok_log) {
-            notify_engine_status($conn, $customer_id, $engine_scope, $old_status, $new_status);
+            notify_engine_status($conn, $customer_id, $engine_scope, $old_status, $new_status, $customer_pic_id);
         }
     }
 };
 
 // Validasi bahwa Customer PIC yang sedang login memang ditugaskan pada engine ini.
-$customer_pic_can_access_engine = function () use ($conn, $user, $customer_id, $engine_scope): bool {
+$customer_pic_can_access_engine = function () use ($conn, $user, $customer_id, $customer_pic_id, $engine_scope): bool {
     if (($user['role'] ?? '') !== 'customer' || (int)($user['customer_id'] ?? 0) !== $customer_id || (int)($user['customer_pic_id'] ?? 0) <= 0) {
+        return false;
+    }
+    // Container dipisah per PIC: hanya PIC pemilik container yang boleh bertindak.
+    if ((int)$user['customer_pic_id'] !== $customer_pic_id) {
         return false;
     }
     $q = $conn->prepare("SELECT engine_scope FROM customer_pics WHERE id = ? AND customer_id = ? LIMIT 1");
@@ -268,15 +309,15 @@ $customer_pic_can_access_engine = function () use ($conn, $user, $customer_id, $
 };
 
 // Ambil 1 gate, dibatasi customer + engine yang sedang dibuka (tidak bisa menyentuh gate engine lain).
-$load_gate = function (int $gid) use ($conn, $customer_id, $engine_scope): ?array {
+$load_gate = function (int $gid) use ($conn, $customer_id, $customer_pic_id, $engine_scope): ?array {
     if ($gid <= 0) {
         return null;
     }
-    $q = $conn->prepare("SELECT * FROM engine_tat_items WHERE id = ? AND customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
+    $q = $conn->prepare("SELECT * FROM engine_tat_items WHERE id = ? AND customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1");
     if (!$q) {
         return null;
     }
-    $q->bind_param("iis", $gid, $customer_id, $engine_scope);
+    $q->bind_param("iiis", $gid, $customer_id, $customer_pic_id, $engine_scope);
     $q->execute();
     $row = $q->get_result()->fetch_assoc();
     $q->close();
@@ -314,9 +355,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
                 $has_active = false;
                 if ($actual_start !== null) {
-                    $chk_act = $conn->prepare("SELECT id FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' LIMIT 1");
+                    $chk_act = $conn->prepare("SELECT id FROM engine_tat_items WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' LIMIT 1");
                     if ($chk_act) {
-                        $chk_act->bind_param("is", $customer_id, $engine_scope);
+                        $chk_act->bind_param("iis", $customer_id, $customer_pic_id, $engine_scope);
                         $chk_act->execute();
                         $has_active = ($chk_act->get_result()->num_rows > 0);
                         $chk_act->close();
@@ -329,19 +370,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $g_status = ($actual_start !== null) ? 'Active' : 'Planned';
                     $act_days = ($actual_start !== null) ? $calc_running_days($actual_start) : 0;
 
-                    // Satu INSERT statis: 9 placeholder <-> tipe "isssissis" (customer_id, engine_scope, gate_name,
+                    // Satu INSERT statis: 10 placeholder <-> tipe "iisssissis" (customer_id, customer_pic_id, engine_scope, gate_name,
                     // plan_start, plan_days, plan_end_date, actual_start, actual_days, gate_status).
                     // (Bug lama: actual_start terikat sebagai INTEGER -> "2026-11-20" jadi 2026 -> 0000-00-00.
                     //  Kini juga dicegah di database lewat CHECK chk_tat_actual.)
                     $ins = $conn->prepare("INSERT INTO engine_tat_items
-                            (customer_id, engine_scope, gate_name, plan_start, plan_days, plan_end_date, actual_start, actual_days, gate_status, is_actual_locked)
-                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)");
+                            (customer_id, customer_pic_id, engine_scope, gate_name, plan_start, plan_days, plan_end_date, actual_start, actual_days, gate_status, is_actual_locked)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)");
                     $new_tid  = 0;
                     $ok_ins   = false;
                     $ins_err  = '';
                     $ins_errno = 0;
                     if ($ins) {
-                        $ins->bind_param("isssissis", $customer_id, $engine_scope, $gate_name, $plan_start, $plan_days, $plan_end_date, $actual_start, $act_days, $g_status);
+                        $ins->bind_param("iisssissis", $customer_id, $customer_pic_id, $engine_scope, $gate_name, $plan_start, $plan_days, $plan_end_date, $actual_start, $act_days, $g_status);
                         $ok_ins    = $ins->execute();
                         $new_tid   = (int)$ins->insert_id;
                         $ins_err   = $ins->error;
@@ -382,10 +423,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $blocked_status = $fetch_engine_status();
                 $flash_err = "The engine status is currently {$blocked_status}. New gates cannot be started until the engine status returns to Open.";
             } else {
-                $chk_act = $conn->prepare("SELECT id, gate_name FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' AND id <> ? LIMIT 1");
+                $chk_act = $conn->prepare("SELECT id, gate_name FROM engine_tat_items WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status = 'Active' AND id <> ? LIMIT 1");
                 $active_other = null;
                 if ($chk_act) {
-                    $chk_act->bind_param("isi", $customer_id, $engine_scope, $gid);
+                    $chk_act->bind_param("iisi", $customer_id, $customer_pic_id, $engine_scope, $gid);
                     $chk_act->execute();
                     $active_other = $chk_act->get_result()->fetch_assoc();
                     $chk_act->close();
@@ -441,11 +482,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($is_holiday === 1) {
                     $activity_note = '';
                 }
-                $up = $conn->prepare("INSERT INTO work_center_diary (tat_item_id, customer_id, engine_scope, diary_date, is_holiday, activity_note, updated_by)
-                                      VALUES (?, ?, ?, ?, ?, ?, ?)
+                $up = $conn->prepare("INSERT INTO work_center_diary (tat_item_id, customer_id, customer_pic_id, engine_scope, diary_date, is_holiday, activity_note, updated_by)
+                                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                                       ON DUPLICATE KEY UPDATE is_holiday = VALUES(is_holiday), activity_note = VALUES(activity_note), updated_by = VALUES(updated_by)");
                 if ($up) {
-                    $up->bind_param("iississ", $gid, $customer_id, $engine_scope, $diary_date, $is_holiday, $activity_note, $actor_label);
+                    $up->bind_param("iiississ", $gid, $customer_id, $customer_pic_id, $engine_scope, $diary_date, $is_holiday, $activity_note, $actor_label);
                     $ok_d = $up->execute();
                     $up->close();
                     if ($ok_d) {
@@ -575,14 +616,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $reason = trim((string)($_POST['reopen_reason'] ?? ''));
             if ($reason === '' || strlen($reason) < 10) {
                 $flash_err = 'A reopen reason of at least 10 characters is required.';
-            } elseif (!eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope)) {
+            } elseif (!eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope, $customer_pic_id)) {
                 $flash_err = 'You do not have an assignment for this engine.';
             } else {
                 $conn->begin_transaction();
                 try {
-                    $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
+                    $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
                     if (!$lock_engine) throw new Exception('Failed to check the engine status.');
-                    $lock_engine->bind_param('is', $customer_id, $engine_scope);
+                    $lock_engine->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     $lock_engine->execute();
                     $engine_row = $lock_engine->get_result()->fetch_assoc();
                     $lock_engine->close();
@@ -590,21 +631,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new Exception('A request can only be created while the engine status is still Closed.');
                     }
 
-                    $pending = $conn->prepare("SELECT id FROM engine_reopen_requests WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND overall_status = 'Pending' LIMIT 1 FOR UPDATE");
+                    $pending = $conn->prepare("SELECT id FROM engine_reopen_requests WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND overall_status = 'Pending' LIMIT 1 FOR UPDATE");
                     if (!$pending) throw new Exception('Failed to check previous requests.');
-                    $pending->bind_param('is', $customer_id, $engine_scope);
+                    $pending->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     $pending->execute();
                     $has_pending = $pending->get_result()->fetch_assoc();
                     $pending->close();
                     if ($has_pending) throw new Exception('There is still a reopen request awaiting approval.');
 
                     $insert = $conn->prepare("INSERT INTO engine_reopen_requests
-                        (customer_id, engine_scope, requested_by_user_id, requested_by_name, request_reason, gmf_approval_status, customer_approval_status, overall_status)
-                        VALUES (?, ?, ?, ?, ?, 'Pending', 'Pending', 'Pending')");
+                        (customer_id, customer_pic_id, engine_scope, requested_by_user_id, requested_by_name, request_reason, gmf_approval_status, customer_approval_status, overall_status)
+                        VALUES (?, ?, ?, ?, ?, ?, 'Pending', 'Pending', 'Pending')");
                     if (!$insert) throw new Exception('Failed to prepare the reopen request.');
                     $requester_id = (int)$user['id'];
                     $requester_name = $actor_label;
-                    $insert->bind_param('isiss', $customer_id, $engine_scope, $requester_id, $requester_name, $reason);
+                    $insert->bind_param('iisiss', $customer_id, $customer_pic_id, $engine_scope, $requester_id, $requester_name, $reason);
                     if (!$insert->execute()) throw new Exception('Failed to save the request: ' . $insert->error);
                     $insert->close();
                     $conn->commit();
@@ -625,9 +666,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $conn->begin_transaction();
                 try {
-                    $rq = $conn->prepare("SELECT * FROM engine_reopen_requests WHERE id = ? AND customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
+                    $rq = $conn->prepare("SELECT * FROM engine_reopen_requests WHERE id = ? AND customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
                     if (!$rq) throw new Exception('Failed to load the request data.');
-                    $rq->bind_param('iis', $request_id, $customer_id, $engine_scope);
+                    $rq->bind_param('iiis', $request_id, $customer_id, $customer_pic_id, $engine_scope);
                     $rq->execute();
                     $request = $rq->get_result()->fetch_assoc();
                     $rq->close();
@@ -638,7 +679,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $side = '';
                     if (in_array($role, ['admin', 'gmf_staff'], true)) {
                         if ($reviewer_id === (int)$request['requested_by_user_id']) throw new Exception('The requester cannot approve their own request on the GMF side.');
-                        if ($role === 'gmf_staff' && !eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope)) throw new Exception('You do not have an assignment to review this engine.');
+                        if ($role === 'gmf_staff' && !eo_can_use_customer_and_engine($gmf_scopes, $customer_id, $engine_scope, $customer_pic_id)) throw new Exception('You do not have an assignment to review this engine.');
                         if ($request['gmf_approval_status'] !== 'Pending') throw new Exception('GMF approval has already been given.');
                         $side = 'gmf';
                     } elseif ($role === 'customer') {
@@ -668,17 +709,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $up_req->close();
 
                     if ($overall_status === 'Approved') {
-                        $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
+                        $lock_engine = $conn->prepare("SELECT engine_status FROM engine_projects WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) LIMIT 1 FOR UPDATE");
                         if (!$lock_engine) throw new Exception('Failed to check the engine status.');
-                        $lock_engine->bind_param('is', $customer_id, $engine_scope);
+                        $lock_engine->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                         $lock_engine->execute();
                         $engine_row = $lock_engine->get_result()->fetch_assoc();
                         $lock_engine->close();
                         if (!$engine_row || trim((string)$engine_row['engine_status']) !== 'Closed') throw new Exception('The engine status has changed. The reopen was cancelled.');
 
-                        $open_engine = $conn->prepare("UPDATE engine_projects SET engine_status = 'Open' WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND engine_status = 'Closed'");
+                        $open_engine = $conn->prepare("UPDATE engine_projects SET engine_status = 'Open' WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND engine_status = 'Closed'");
                         if (!$open_engine) throw new Exception('Failed to prepare reopening the engine.');
-                        $open_engine->bind_param('is', $customer_id, $engine_scope);
+                        $open_engine->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                         if (!$open_engine->execute() || $open_engine->affected_rows !== 1) throw new Exception('Failed to reopen the engine.');
                         $open_engine->close();
                         $write_engine_status_log('Closed', 'Open', 'Reopen approved by GMF and Customer PIC. Request #' . $request_id . '. Reason: ' . $request['request_reason']);
@@ -717,17 +758,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             if ($block_msg === '' && $new_status === 'Closed') {
                 $open_gates = 0;
-                $qg = $conn->prepare("SELECT COUNT(*) AS n FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status <> 'Closed'");
+                $qg = $conn->prepare("SELECT COUNT(*) AS n FROM engine_tat_items WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) AND gate_status <> 'Closed'");
                 if ($qg) {
-                    $qg->bind_param('is', $customer_id, $engine_scope);
+                    $qg->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     $qg->execute();
                     $open_gates = (int)($qg->get_result()->fetch_assoc()['n'] ?? 0);
                     $qg->close();
                 }
                 $open_tk = 0;
-                $qt2 = $conn->prepare("SELECT COUNT(*) AS n FROM crm_tickets t LEFT JOIN customer_pics cp ON t.customer_pic_id = cp.id WHERE t.customer_id = ? AND LOWER(TRIM(COALESCE(NULLIF(t.engine_scope, ''), cp.engine_scope, 'General / Unassigned Engine'))) = LOWER(TRIM(?)) AND t.flow_stage <> '4. Customer Approved'");
+                $qt2 = $conn->prepare("SELECT COUNT(*) AS n FROM crm_tickets t LEFT JOIN customer_pics cp ON t.customer_pic_id = cp.id WHERE t.customer_id = ? AND t.customer_pic_id = ? AND LOWER(TRIM(COALESCE(NULLIF(t.engine_scope, ''), cp.engine_scope, 'General / Unassigned Engine'))) = LOWER(TRIM(?)) AND t.flow_stage <> '4. Customer Approved'");
                 if ($qt2) {
-                    $qt2->bind_param('is', $customer_id, $engine_scope);
+                    $qt2->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     $qt2->execute();
                     $open_tk = (int)($qt2->get_result()->fetch_assoc()['n'] ?? 0);
                     $qt2->close();
@@ -744,14 +785,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 try {
                     // Buat baris status bila engine_projects belum memiliki record, lalu kunci barisnya.
                     $ensure = $conn->prepare("
-                        INSERT INTO engine_projects (customer_id, engine_scope, engine_status)
-                        VALUES (?, ?, 'Open')
+                        INSERT INTO engine_projects (customer_id, customer_pic_id, engine_scope, engine_status)
+                        VALUES (?, ?, ?, 'Open')
                         ON DUPLICATE KEY UPDATE engine_status = engine_projects.engine_status
                     ");
                     if (!$ensure) {
                         throw new Exception('Failed to prepare the engine status: ' . $conn->error);
                     }
-                    $ensure->bind_param('is', $customer_id, $engine_scope);
+                    $ensure->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     if (!$ensure->execute()) {
                         throw new Exception('Failed to ensure the engine record: ' . $ensure->error);
                     }
@@ -760,13 +801,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $lock = $conn->prepare("
                         SELECT engine_status
                         FROM engine_projects
-                        WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
+                        WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                         LIMIT 1 FOR UPDATE
                     ");
                     if (!$lock) {
                         throw new Exception('Failed to lock the engine status: ' . $conn->error);
                     }
-                    $lock->bind_param('is', $customer_id, $engine_scope);
+                    $lock->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                     if (!$lock->execute()) {
                         throw new Exception('Failed to read the engine status: ' . $lock->error);
                     }
@@ -784,12 +825,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $up_ep = $conn->prepare("
                         UPDATE engine_projects
                         SET engine_status = ?
-                        WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
+                        WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                     ");
                     if (!$up_ep) {
                         throw new Exception('Failed to prepare the status update: ' . $conn->error);
                     }
-                    $up_ep->bind_param('sis', $new_status, $customer_id, $engine_scope);
+                    $up_ep->bind_param('siis', $new_status, $customer_id, $customer_pic_id, $engine_scope);
                     if (!$up_ep->execute()) {
                         throw new Exception('Failed to update the engine status: ' . $up_ep->error);
                     }
@@ -800,6 +841,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             SELECT id
                             FROM engine_tat_hold_periods
                             WHERE customer_id = ?
+                              AND customer_pic_id = ?
                               AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                               AND resumed_on IS NULL
                             ORDER BY id DESC
@@ -808,7 +850,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (!$open_hold) {
                             throw new Exception('Failed to check the Hold period: ' . $conn->error);
                         }
-                        $open_hold->bind_param('is', $customer_id, $engine_scope);
+                        $open_hold->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                         $open_hold->execute();
                         $existing_hold = $open_hold->get_result()->fetch_assoc();
                         $open_hold->close();
@@ -816,14 +858,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (!$existing_hold) {
                             $hold = $conn->prepare("
                                 INSERT INTO engine_tat_hold_periods
-                                    (customer_id, engine_scope, hold_started_on, hold_reason, held_by_user_id, held_by_name)
-                                VALUES (?, ?, CURDATE(), ?, ?, ?)
+                                    (customer_id, customer_pic_id, engine_scope, hold_started_on, hold_reason, held_by_user_id, held_by_name)
+                                VALUES (?, ?, ?, CURDATE(), ?, ?, ?)
                             ");
                             if (!$hold) {
                                 throw new Exception('Failed to prepare recording the Hold: ' . $conn->error);
                             }
                             $uid = (int)($user['id'] ?? 0);
-                            $hold->bind_param('issis', $customer_id, $engine_scope, $reason, $uid, $actor_label);
+                            $hold->bind_param('iissis', $customer_id, $customer_pic_id, $engine_scope, $reason, $uid, $actor_label);
                             if (!$hold->execute()) {
                                 throw new Exception('Failed to record the Hold period: ' . $hold->error);
                             }
@@ -834,6 +876,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             SELECT id
                             FROM engine_tat_hold_periods
                             WHERE customer_id = ?
+                              AND customer_pic_id = ?
                               AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
                               AND resumed_on IS NULL
                             ORDER BY id DESC
@@ -842,7 +885,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         if (!$open_hold) {
                             throw new Exception('Failed to read the Hold period: ' . $conn->error);
                         }
-                        $open_hold->bind_param('is', $customer_id, $engine_scope);
+                        $open_hold->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
                         $open_hold->execute();
                         $hold_row = $open_hold->get_result()->fetch_assoc();
                         $open_hold->close();
@@ -852,14 +895,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                             // Migrasi akan membuat catatan awal untuk semua engine yang sedang On Hold.
                             $hold = $conn->prepare("
                                 INSERT INTO engine_tat_hold_periods
-                                    (customer_id, engine_scope, hold_started_on, hold_reason, held_by_user_id, held_by_name)
-                                VALUES (?, ?, CURDATE(), 'Earlier Hold period was not recorded', ?, ?)
+                                    (customer_id, customer_pic_id, engine_scope, hold_started_on, hold_reason, held_by_user_id, held_by_name)
+                                VALUES (?, ?, ?, CURDATE(), 'Earlier Hold period was not recorded', ?, ?)
                             ");
                             if (!$hold) {
                                 throw new Exception('Failed to create the earlier Hold record: ' . $conn->error);
                             }
                             $uid = (int)($user['id'] ?? 0);
-                            $hold->bind_param('isis', $customer_id, $engine_scope, $uid, $actor_label);
+                            $hold->bind_param('iisis', $customer_id, $customer_pic_id, $engine_scope, $uid, $actor_label);
                             if (!$hold->execute()) {
                                 throw new Exception('Failed to create the earlier Hold record: ' . $hold->error);
                             }
@@ -910,9 +953,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 // Ambil seluruh Gate TAT pada engine scope ini
 $tat_gates = [];
-$qt = $conn->prepare("SELECT * FROM engine_tat_items WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY sort_order ASC, plan_start ASC, id ASC");
+$qt = $conn->prepare("SELECT * FROM engine_tat_items WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY sort_order ASC, plan_start ASC, id ASC");
 if ($qt) {
-    $qt->bind_param("is", $customer_id, $engine_scope);
+    $qt->bind_param("iis", $customer_id, $customer_pic_id, $engine_scope);
     $qt->execute();
     $rt = $qt->get_result();
     while ($gr = $rt->fetch_assoc()) {
@@ -950,9 +993,9 @@ if ($selected_gate_id <= 0 && !array_key_exists('gate_id', $_GET) && $active_tab
 }
 
 $wcd_by_gate = [];
-$qd = $conn->prepare("SELECT * FROM work_center_diary WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY diary_date DESC");
+$qd = $conn->prepare("SELECT * FROM work_center_diary WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY diary_date DESC");
 if ($qd) {
-    $qd->bind_param("is", $customer_id, $engine_scope);
+    $qd->bind_param("iis", $customer_id, $customer_pic_id, $engine_scope);
     $qd->execute();
     $rd = $qd->get_result();
     while ($dr = $rd->fetch_assoc()) {
@@ -978,9 +1021,10 @@ $t_sql = "SELECT t.*, cp.pic_name, COALESCE(NULLIF(t.engine_scope, ''), cp.engin
           LEFT JOIN customer_pics cp ON t.customer_pic_id = cp.id
           LEFT JOIN users u ON t.created_by_user_id = u.id
           WHERE t.customer_id = ?
+            AND t.customer_pic_id = ?
             AND LOWER(TRIM(COALESCE(NULLIF(t.engine_scope, ''), cp.engine_scope, 'General / Unassigned Engine'))) = LOWER(TRIM(?))";
-$t_params = [$customer_id, $engine_scope];
-$t_types  = "is";
+$t_params = [$customer_id, $customer_pic_id, $engine_scope];
+$t_types  = "iis";
 
 if ($is_customer) {
     // Customer hanya melihat tiket yang sudah dikirim ke mereka (stage 3/4), atau yang sedang direvisi EO
@@ -1028,9 +1072,9 @@ if (!empty($tickets)) {
 $engine_status = $fetch_engine_status();
 
 $engine_reopen_request = null;
-$req_q = $conn->prepare("SELECT * FROM engine_reopen_requests WHERE customer_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY id DESC LIMIT 1");
+$req_q = $conn->prepare("SELECT * FROM engine_reopen_requests WHERE customer_id = ? AND customer_pic_id = ? AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?)) ORDER BY id DESC LIMIT 1");
 if ($req_q) {
-    $req_q->bind_param('is', $customer_id, $engine_scope);
+    $req_q->bind_param('iis', $customer_id, $customer_pic_id, $engine_scope);
     $req_q->execute();
     $engine_reopen_request = $req_q->get_result()->fetch_assoc() ?: null;
     $req_q->close();
@@ -1043,7 +1087,7 @@ foreach ($tickets as $tk) {
     }
 }
 
-$base_ws_url = "mro_workspace.php?engine=" . urlencode($engine_scope) . "&customer_id=" . $customer_id;
+$base_ws_url = "mro_workspace.php?engine=" . urlencode($engine_scope) . "&customer_id=" . $customer_id . "&pic_id=" . $customer_pic_id;
 $return_to   = $base_ws_url . "&tab=" . urlencode($active_tab);   // dipakai Actions/* untuk kembali ke tab yang sama
 
 // Ringkasan TAT mesin: plan gate + tambahan TAT dari tiket yang SUDAH di-approve customer.
@@ -1143,7 +1187,7 @@ require_once "Partials/header.php";
         <div class="ws-brand">
             <div class="ws-brand-title">MRO WORKSPACE </div>
             <div class="ws-brand-sub"><?= htmlspecialchars($engine_scope) ?></div>
-            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;"><?= htmlspecialchars($company_name) ?></div>
+            <div style="font-size:12px; color:#cbd5e1; margin-top:2px;"><?= htmlspecialchars($company_name) ?><?= $pic_name !== '' ? ' · PIC: ' . htmlspecialchars($pic_name) : '' ?></div>
             <div style="margin-top:8px;">
                 <span class="badge" style="background:<?= $engine_status === 'Closed' ? '#475569' : ($engine_status === 'On Hold' ? '#d97706' : '#16a34a') ?>; color:#fff;">
                     Engine: <?= htmlspecialchars($engine_status) ?>
@@ -1498,6 +1542,7 @@ require_once "Partials/header.php";
                 <div class="eo-summary-strip">
                     <div class="eo-summary-line">
                         <span><strong>Customer:</strong> <?= htmlspecialchars($company_name) ?></span>
+                        <?php if ($pic_name !== ''): ?><span><strong>PIC:</strong> <?= htmlspecialchars($pic_name) ?></span><?php endif; ?>
                         <span><strong>Engine Scope:</strong> <?= htmlspecialchars($engine_scope) ?></span>
                         <span><strong>Engine Status:</strong> <strong style="color:<?= $status_color ?>;"><?= htmlspecialchars($engine_status_label) ?></strong></span>
                     </div>
@@ -1607,7 +1652,7 @@ require_once "Partials/header.php";
                         </div>
                     <?php elseif ($can_edit && $sg_status === 'Active'): ?>
                         <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
-                            <a href="part_issues.php?customer_id=<?= (int)$customer_id ?>&engine=<?= urlencode($engine_scope) ?>&gate_id=<?= $sg_id ?>" class="btn btn-primary" style="font-size:12px; text-decoration:none;">+ Record / Track Part Findings</a>
+                            <a href="part_issues.php?customer_id=<?= (int)$customer_id ?>&pic_id=<?= (int)$customer_pic_id ?>&engine=<?= urlencode($engine_scope) ?>&gate_id=<?= $sg_id ?>" class="btn btn-primary" style="font-size:12px; text-decoration:none;">+ Record / Track Part Findings</a>
                         </div>
                         <form method="POST" style="background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #e2e8f0; margin-bottom:14px;">
                             <?= csrf_field() ?>
