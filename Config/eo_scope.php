@@ -281,3 +281,66 @@ function eo_engine_type_from_scope(string $engine_scope): string
     }
     return $s;
 }
+
+
+/**
+ * Satu assignment EO bisa mengikat PIC tertentu (customer_pic_id terisi) atau seluruh PIC
+ * milik customer (customer_pic_id NULL). Karena container engine kini dipisah per PIC,
+ * fungsi ini mengurai assignment menjadi daftar container konkret:
+ *   [ ['customer_pic_id' => int, 'pic_name' => string, 'engines' => string[]], ... ]
+ * Engine pada assignment tanpa PIC hanya dipakai pada PIC yang memang memiliki engine tersebut.
+ */
+function eo_expand_assignment_pics(mysqli $conn, array $assignment): array
+{
+    $cid = (int)($assignment['customer_id'] ?? 0);
+    if ($cid <= 0) {
+        return [];
+    }
+    $assigned_engine = (string)($assignment['engine_scope'] ?? '');
+    $pic_id = (int)($assignment['customer_pic_id'] ?? 0);
+
+    $sql = "SELECT id, pic_name, engine_scope FROM customer_pics WHERE customer_id = ? AND is_active = 1";
+    if ($pic_id > 0) {
+        $sql .= " AND id = ?";
+    }
+    $sql .= " ORDER BY id ASC";
+    $stmt = $conn->prepare($sql);
+    if (!$stmt) {
+        return [];
+    }
+    if ($pic_id > 0) {
+        $stmt->bind_param('ii', $cid, $pic_id);
+    } else {
+        $stmt->bind_param('i', $cid);
+    }
+    $stmt->execute();
+    $res = $stmt->get_result();
+
+    $out = [];
+    while ($pic = $res->fetch_assoc()) {
+        $pic_engines = eo_parse_engines((string)($pic['engine_scope'] ?? ''));
+        $engines = [];
+        foreach (eo_parse_engines($assigned_engine) as $eng) {
+            if ($pic_id > 0) {
+                // Assignment khusus PIC: engine assignment dipakai apa adanya.
+                $engines[] = $eng;
+                continue;
+            }
+            foreach ($pic_engines as $pe) {
+                if (eo_normalize_scope($pe) === eo_normalize_scope($eng)) {
+                    $engines[] = $pe;
+                    break;
+                }
+            }
+        }
+        if (!empty($engines)) {
+            $out[] = [
+                'customer_pic_id' => (int)$pic['id'],
+                'pic_name'        => (string)($pic['pic_name'] ?? ''),
+                'engines'         => $engines,
+            ];
+        }
+    }
+    $stmt->close();
+    return $out;
+}
