@@ -25,10 +25,11 @@ $engines = [];
 $load_error = '';
 try {
     $res = $conn->query(
-        "SELECT ep.customer_id, ep.engine_scope, ep.engine_status, ep.esn, ep.engine_type,
+        "SELECT ep.customer_id, ep.customer_pic_id, cpw.pic_name, ep.engine_scope, ep.engine_status, ep.esn, ep.engine_type,
                 ep.induction_date, ep.plan_serviceable_date, ep.priority_tier, c.company_name
          FROM engine_projects ep
          JOIN customers c ON c.id = ep.customer_id
+         LEFT JOIN customer_pics cpw ON cpw.id = ep.customer_pic_id
          WHERE (ep.esn IS NOT NULL AND ep.esn <> '') OR ep.priority_tier IS NOT NULL"
     );
     if (!$res) {
@@ -36,10 +37,10 @@ try {
     } else {
         while ($r = $res->fetch_assoc()) {
             $cid = (int)$r['customer_id'];
-            if ($is_gmf_eo && !eo_can_use_customer_and_engine($scopes, $cid, (string)$r['engine_scope'])) {
+            if ($is_gmf_eo && !eo_can_use_customer_and_engine($scopes, $cid, (string)$r['engine_scope'], (int)$r['customer_pic_id'])) {
                 continue;
             }
-            $r['key'] = $cid . '||' . strtolower(trim((string)$r['engine_scope']));
+            $r['key'] = $cid . '||' . ((int)$r['customer_pic_id']) . '||' . strtolower(trim((string)$r['engine_scope']));
             $engines[$r['key']] = $r;
         }
     }
@@ -51,10 +52,10 @@ try {
 // ---- Gate status per engine
 $gate_info = [];
 try {
-    $gq = $conn->query("SELECT customer_id, engine_scope, gate_name, gate_status, sort_order, id FROM engine_tat_items ORDER BY sort_order ASC, id ASC");
+    $gq = $conn->query("SELECT customer_id, customer_pic_id, engine_scope, gate_name, gate_status, sort_order, id FROM engine_tat_items ORDER BY sort_order ASC, id ASC");
     if ($gq) {
         while ($g = $gq->fetch_assoc()) {
-            $k = ((int)$g['customer_id']) . '||' . strtolower(trim((string)$g['engine_scope']));
+            $k = ((int)$g['customer_id']) . '||' . ((int)$g['customer_pic_id']) . '||' . strtolower(trim((string)$g['engine_scope']));
             if (!isset($engines[$k])) continue;
             if (!isset($gate_info[$k])) {
                 $gate_info[$k] = ['total' => 0, 'closed' => 0, 'active' => '', 'next' => ''];
@@ -181,13 +182,13 @@ require_once "Partials/header.php";
                             <tbody>
                             <?php foreach ($list as $e): ?>
                                 <tr>
-                                    <td><?= htmlspecialchars((string)$e['company_name']) ?></td>
+                                    <td><?= htmlspecialchars((string)$e['company_name']) ?><?= !empty($e['pic_name']) ? '<br><small>PIC: ' . htmlspecialchars((string)$e['pic_name']) . '</small>' : '' ?></td>
                                     <td><?= htmlspecialchars((string)$e['esn']) ?></td>
                                     <td><?= htmlspecialchars((string)$e['engine_type']) ?></td>
                                     <td><?= htmlspecialchars($fmt($e['induction_date'])) ?></td>
                                     <td><?= htmlspecialchars($fmt($e['plan_serviceable_date'])) ?></td>
                                     <td>
-                                        <a href="mro_workspace.php?engine=<?= urlencode((string)$e['engine_scope']) ?>&amp;customer_id=<?= (int)$e['customer_id'] ?>" style="color:inherit;">
+                                        <a href="mro_workspace.php?engine=<?= urlencode((string)$e['engine_scope']) ?>&amp;customer_id=<?= (int)$e['customer_id'] ?>&amp;pic_id=<?= (int)$e['customer_pic_id'] ?>" style="color:inherit;">
                                             <?= htmlspecialchars($status_text($e)) ?>
                                         </a>
                                     </td>
