@@ -122,7 +122,7 @@ function notify_ticket_approved(mysqli $conn, int $ticket_id): void
     }
 }
 
-function notify_engine_status(mysqli $conn, int $customer_id, string $engine_scope, string $old, string $new): void
+function notify_engine_status(mysqli $conn, int $customer_id, string $engine_scope, string $old, string $new, int $customer_pic_id = 0): void
 {
     try {
         if ($old === $new) return;
@@ -131,9 +131,14 @@ function notify_engine_status(mysqli $conn, int $customer_id, string $engine_sco
         $q = $conn->prepare("SELECT u.id, u.name, u.email, cp.engine_scope AS pic_scope
             FROM users u
             JOIN customer_pics cp ON cp.id = u.customer_pic_id AND cp.customer_id = u.customer_id
-            WHERE u.role = 'customer' AND u.customer_id = ?");
+            WHERE u.role = 'customer' AND u.customer_id = ?" . ($customer_pic_id > 0 ? " AND u.customer_pic_id = ?" : ""));
         if (!$q) return;
-        $q->bind_param('i', $customer_id);
+        // Container engine dipisah per PIC: hanya akun PIC pemilik container yang diberi tahu.
+        if ($customer_pic_id > 0) {
+            $q->bind_param('ii', $customer_id, $customer_pic_id);
+        } else {
+            $q->bind_param('i', $customer_id);
+        }
         $q->execute();
         $rs = $q->get_result();
         $sent = [];
