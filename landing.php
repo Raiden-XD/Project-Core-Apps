@@ -16,20 +16,25 @@ $is_customer = ($role === 'customer');
 $scopes = [];
 $scope_map = [];
 
-$add_scope = function ($cid, $company_name, $engine_scope) use (&$scopes, &$scope_map) {
+// Container engine = customer + PIC + engine scope. Dua PIC dari customer yang sama dengan nama engine
+// yang sama tetap menjadi dua container terpisah (gate, TAT, status, diary, ticket tidak bercampur).
+$add_scope = function ($cid, $pic_id, $company_name, $engine_scope, $pic_name = '') use (&$scopes, &$scope_map) {
     $cid = (int)$cid;
+    $pic_id = (int)$pic_id;
     $raw = trim((string)$engine_scope);
     $engines = $raw === '' ? ['General / Unassigned Engine'] : eo_parse_engines($raw);
     if (empty($engines)) $engines = ['General / Unassigned Engine'];
     $first_idx = null;
     foreach ($engines as $eng) {
         $display_eng = $eng === 'general / unassigned engine' ? 'General / Unassigned Engine' : $eng;
-        $key = $cid . '||' . strtolower($display_eng);
+        $key = $cid . '||' . $pic_id . '||' . strtolower($display_eng);
         if (!isset($scope_map[$key])) {
             $idx = count($scopes);
             $scope_map[$key] = $idx;
             $scopes[$idx] = [
                 'customer_id' => $cid,
+                'customer_pic_id' => $pic_id,
+                'pic_name' => (string)$pic_name,
                 'company_name' => $company_name ?: '-',
                 'engine_scope' => $display_eng,
                 'total_tickets' => 0,
@@ -58,7 +63,7 @@ $add_scope = function ($cid, $company_name, $engine_scope) use (&$scopes, &$scop
 if ($is_customer && !empty($user['customer_id']) && !empty($user['customer_pic_id'])) {
     $cid = (int)$user['customer_id'];
     $pic_id = (int)($user['customer_pic_id'] ?? 0);
-    $stmt = $conn->prepare("SELECT c.id AS customer_id, c.company_name, cp.engine_scope
+    $stmt = $conn->prepare("SELECT c.id AS customer_id, c.company_name, cp.id AS pic_id, cp.pic_name, cp.engine_scope
                             FROM customers c
                             INNER JOIN customer_pics cp ON cp.customer_id = c.id
                             WHERE c.id = ?
@@ -70,7 +75,7 @@ if ($is_customer && !empty($user['customer_id']) && !empty($user['customer_pic_i
         $stmt->execute();
         $res = $stmt->get_result();
         while ($r = $res->fetch_assoc()) {
-            $add_scope($r['customer_id'], $r['company_name'], $r['engine_scope']);
+            $add_scope($r['customer_id'], $r['pic_id'], $r['company_name'], $r['engine_scope'], $r['pic_name']);
         }
         $stmt->close();
     }
@@ -89,18 +94,20 @@ if ($is_customer && !empty($user['customer_id']) && !empty($user['customer_pic_i
             $company_stmt->execute();
             $company_row = $company_stmt->get_result()->fetch_assoc();
             $company_stmt->close();
-            $add_scope($cid, $company_row['company_name'] ?? '-', $assignment['engine_scope'] ?? '');
+            foreach (eo_expand_assignment_pics($conn, $assignment) as $pc) {
+                $add_scope($cid, $pc['customer_pic_id'], $company_row['company_name'] ?? '-', implode(', ', $pc['engines']), $pc['pic_name']);
+            }
         }
     }
 } elseif ($is_admin) {
     // Admin melihat seluruh kombinasi customer + engine_scope
-    $res_all = $conn->query("SELECT c.id AS customer_id, c.company_name, cp.engine_scope
+    $res_all = $conn->query("SELECT c.id AS customer_id, c.company_name, cp.id AS pic_id, cp.pic_name, cp.engine_scope
                              FROM customers c
-                             LEFT JOIN customer_pics cp ON cp.customer_id = c.id
-                             ORDER BY c.company_name ASC, cp.engine_scope ASC");
+                             LEFT JOIN customer_pics cp ON cp.customer_id = c.id AND cp.is_active = 1
+                             ORDER BY c.company_name ASC, cp.pic_name ASC, cp.engine_scope ASC");
     if ($res_all) {
         while ($r = $res_all->fetch_assoc()) {
-            $add_scope($r['customer_id'], $r['company_name'], $r['engine_scope']);
+            $add_scope($r['customer_id'], (int)($r['pic_id'] ?? 0), $r['company_name'], $r['engine_scope'], (string)($r['pic_name'] ?? ''));
         }
     }
 }
@@ -121,7 +128,7 @@ if ($is_customer && !empty($user['customer_id']) && !empty($user['customer_pic_i
                   OR (t.flow_stage = '2. GMF Internal Review' AND t.customer_approval_note IS NOT NULL AND t.customer_approval_note <> ''))";
 }
 
-$sql_tickets = "SELECT t.customer_id, t.customer_pic_id, c.company_name, t.engine_scope, t.category, t.flow_stage,
+$sql_tickets = "SELECT t.customer_id, t.customer_pic_id, c.company_name, cp.pic_name, t.engine_scope, t.category, t.flow_stage,
                        t.additional_tat_days, t.estimated_cost
                 FROM crm_tickets t
                 JOIN customers c ON t.customer_id = c.id
@@ -151,7 +158,7 @@ if ($stmt_tk) {
         ) {
             continue;
         }
-        $idx = $add_scope($tk['customer_id'], $tk['company_name'], $tk['engine_scope']);
+        $idx = $add_scope($tk['customer_id'], $tk['customer_pic_id'], $tk['company_name'], $tk['engine_scope'], (string)($tk['pic_name'] ?? ''));
         $scopes[$idx]['total_tickets']++;
         if (($tk['flow_stage'] ?? '') !== '4. Customer Approved') {
             $scopes[$idx]['open_tickets']++;
@@ -172,10 +179,10 @@ if ($stmt_tk) {
 
 // Ambil status Open / On Hold / Closed mesin dari engine_projects bila tersedia
 if (!empty($scopes)) {
-    $ep_q = $conn->query("SELECT customer_id, engine_scope, engine_status FROM engine_projects");
+    $ep_q = $conn->query("SELECT customer_id, customer_pic_id, engine_scope, engine_status FROM engine_projects");
     if ($ep_q) {
         while ($ep = $ep_q->fetch_assoc()) {
-            $key = ((int)$ep['customer_id']) . '||' . strtolower(trim((string)$ep['engine_scope']));
+            $key = ((int)$ep['customer_id']) . '||' . ((int)$ep['customer_pic_id']) . '||' . strtolower(trim((string)$ep['engine_scope']));
             if (isset($scope_map[$key])) {
                 $idx = $scope_map[$key];
                 $stored_status = trim((string)($ep['engine_status'] ?? 'Open'));
@@ -193,10 +200,10 @@ if (!empty($scopes)) {
 $can_edit_info = ($is_admin || $is_gmf_eo);
 if (!empty($scopes)) {
     try {
-        $ei_q = $conn->query("SELECT customer_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier FROM engine_projects");
+        $ei_q = $conn->query("SELECT customer_id, customer_pic_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier FROM engine_projects");
         if ($ei_q) {
             while ($ei = $ei_q->fetch_assoc()) {
-                $key = ((int)$ei['customer_id']) . '||' . strtolower(trim((string)$ei['engine_scope']));
+                $key = ((int)$ei['customer_id']) . '||' . ((int)$ei['customer_pic_id']) . '||' . strtolower(trim((string)$ei['engine_scope']));
                 if (isset($scope_map[$key])) {
                     $idx = $scope_map[$key];
                     $scopes[$idx]['esn'] = (string)($ei['esn'] ?? '');
@@ -214,12 +221,12 @@ if (!empty($scopes)) {
 
 // Ringkasan progres pengerjaan per Engine Scope, bukan jumlah Ticket.
 if (!empty($scopes)) {
-    $gate_q = $conn->query("SELECT customer_id, engine_scope, gate_name, gate_status, plan_days, actual_days, sort_order, id
+    $gate_q = $conn->query("SELECT customer_id, customer_pic_id, engine_scope, gate_name, gate_status, plan_days, actual_days, sort_order, id
                             FROM engine_tat_items
                             ORDER BY sort_order ASC, id ASC");
     if ($gate_q) {
         while ($gate = $gate_q->fetch_assoc()) {
-            $key = ((int)$gate['customer_id']) . '||' . strtolower(trim((string)$gate['engine_scope']));
+            $key = ((int)$gate['customer_id']) . '||' . ((int)$gate['customer_pic_id']) . '||' . strtolower(trim((string)$gate['engine_scope']));
             if (!isset($scope_map[$key])) continue;
             $idx = $scope_map[$key];
             $scopes[$idx]['gate_total']++;
@@ -378,7 +385,7 @@ if (isset($ei_msgs[$ei_flash])):
             $is_hold = ($sc['engine_status'] === 'On Hold');
             $top_color = $is_closed ? '#64748b' : ($is_hold ? '#d97706' : '#0284c7');
             $badge_cls = $is_closed ? 'status-closed' : ($is_hold ? 'status-hold' : 'status-open');
-            $ws_url    = "mro_workspace.php?engine=" . urlencode($sc['engine_scope']) . "&customer_id=" . (int)$sc['customer_id'];
+            $ws_url    = "mro_workspace.php?engine=" . urlencode($sc['engine_scope']) . "&customer_id=" . (int)$sc['customer_id'] . "&pic_id=" . (int)$sc['customer_pic_id'];
             ?>
             <div class="engine-wrap">
             <a href="<?= htmlspecialchars($ws_url) ?>" class="engine-card-link">
@@ -387,7 +394,7 @@ if (isset($ei_msgs[$ei_flash])):
                         <div class="engine-top">
                             <div>
                                 <h3 class="engine-code"><?= htmlspecialchars($sc['engine_scope']) ?></h3>
-                                <div class="engine-sub"><?= htmlspecialchars($sc['company_name']) ?></div>
+                                <div class="engine-sub"><?= htmlspecialchars($sc['company_name']) ?><?= $sc['pic_name'] !== '' ? ' · PIC: ' . htmlspecialchars($sc['pic_name']) : '' ?></div>
                             </div>
                             <span class="badge <?= $badge_cls ?>"><?= htmlspecialchars($sc['engine_status']) ?></span>
                         </div>
@@ -441,6 +448,7 @@ if (isset($ei_msgs[$ei_flash])):
                     <form method="POST" action="Actions/save_engine_info.php">
                         <?= csrf_field() ?>
                         <input type="hidden" name="customer_id" value="<?= (int)$sc['customer_id'] ?>">
+                        <input type="hidden" name="customer_pic_id" value="<?= (int)$sc['customer_pic_id'] ?>">
                         <input type="hidden" name="engine_scope" value="<?= htmlspecialchars($sc['engine_scope']) ?>">
                         <div class="ei-grid">
                             <label>Customer
