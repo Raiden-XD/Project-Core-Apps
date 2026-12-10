@@ -3,14 +3,12 @@ require_once "../Config/db.php";
 require_once "../Config/auth.php";
 require_once "../Config/security.php";
 require_once "../Config/eo_scope.php";
+require_once "../Config/notify.php";
 require_login();
 
 $user  = current_user();
 $actor = $user['name'] . " (" . $user['role'] . ")";
 
-/**
- * Kembali ke halaman asal (hanya mro_workspace.php yang diizinkan), default ke index.php.
- */
 function back_to_origin(): void
 {
     $to = (string)($_POST['return_to'] ?? '');
@@ -22,7 +20,6 @@ function back_to_origin(): void
     exit;
 }
 
-// Perubahan status HANYA lewat POST + CSRF (sebelumnya approve/kirim bisa dipicu lewat link GET).
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header("Location: ../index.php");
     exit;
@@ -55,7 +52,6 @@ $STAGE_REVIEW   = '2. GMF Internal Review';
 $STAGE_SENT     = '3. Sent to Customer';
 $STAGE_APPROVED = '4. Customer Approved';
 
-// ===== BALASAN EO UNTUK CUSTOMER: Action Customer -> Diskusi =====
 if ($action === 'eo_reply' && ($user['role'] ?? '') === 'gmf_staff') {
     if ($eo_note !== '') {
         $uid = (int)$user['id'];
@@ -112,7 +108,6 @@ if ($action === 'eo_reply' && ($user['role'] ?? '') === 'gmf_staff') {
     back_to_origin();
 }
 
-// ===== Aksi CUSTOMER =====
 if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
     $cid = (int)$user['customer_id'];
 
@@ -124,8 +119,6 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
 
     if ($tk) {
         $stage = (string)$tk['flow_stage'];
-        // Customer hanya boleh bertindak pada tiket yang memang sudah dikirim ke mereka
-        // (stage 3) atau sedang direvisi EO setelah mereka beri catatan (stage 2 + ada catatan).
         $visible = ($stage === $STAGE_SENT)
             || ($stage === $STAGE_REVIEW && trim((string)($tk['customer_approval_note'] ?? '')) !== '');
 
@@ -138,6 +131,7 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
             $stmt->bind_param("siis", $STAGE_APPROVED, $id, $cid, $STAGE_SENT);
             if ($stmt->execute() && $stmt->affected_rows > 0) {
                 $add_log($id, $STAGE_APPROVED, "Approved directly by the Customer");
+                notify_ticket_approved($conn, $id);
             }
             $stmt->close();
 
@@ -170,7 +164,6 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
     back_to_origin();
 }
 
-// ===== Aksi EO (GMF staff) =====
 if ($action === 'send_customer' && $user['role'] === 'gmf_staff') {
     $uid       = (int)$user['id'];
     $from_draft = '1. Ticketing (Draft/Open)';
@@ -180,6 +173,7 @@ if ($action === 'send_customer' && $user['role'] === 'gmf_staff') {
     $stmt->bind_param("siiss", $STAGE_SENT, $id, $uid, $from_draft, $STAGE_REVIEW);
     if ($stmt->execute() && $stmt->affected_rows > 0) {
         $add_log($id, $STAGE_SENT, "Ticket sent to the Customer for approval");
+        notify_ticket_sent($conn, $id);
     }
     $stmt->close();
 }
