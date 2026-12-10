@@ -3,6 +3,7 @@ require_once "Config/db.php";
 require_once "Config/auth.php";
 require_once "Config/security.php";
 require_once "Config/eo_scope.php";
+require_once "Config/notify.php";
 require_once "Config/storage.php";
 require_login();
 
@@ -239,8 +240,11 @@ $write_engine_status_log = function (string $old_status, string $new_status, str
     if ($log) {
         $uid = (int)($user['id'] ?? 0);
         $log->bind_param("issssis", $customer_id, $engine_scope, $old_status, $new_status, $reason, $uid, $actor_label);
-        $log->execute();
+        $ok_log = $log->execute();
         $log->close();
+        if ($ok_log) {
+            notify_engine_status($conn, $customer_id, $engine_scope, $old_status, $new_status);
+        }
     }
 };
 
