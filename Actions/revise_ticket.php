@@ -209,6 +209,7 @@ if (!eo_can_use_pic(
 $stage_now = (string)$current_ticket['flow_stage'];
 
 $customer_id = (int)$current_ticket['customer_id'];
+$customer_pic_id = (int)$current_ticket['customer_pic_id'];
 
 $engine_scope = trim(
     (string)($current_ticket['resolved_engine_scope'] ?? '')
@@ -223,7 +224,7 @@ $engine_scope = trim(
 | Aturan:
 | 1. Jika Ticket sudah memiliki gate_id, pertahankan relasinya.
 | 2. Jika belum memiliki gate_id, cari Gate Active.
-| 3. Pencarian dibatasi berdasarkan Customer dan Engine Scope.
+| 3. Pencarian dibatasi berdasarkan Customer, PIC, dan Engine Scope.
 | 4. Jika Additional TAT diajukan tetapi tidak ada Gate Active,
 |    proses revisi dihentikan.
 | 5. Pencarian Gate tetap dilakukan meskipun Additional TAT = 0,
@@ -240,6 +241,7 @@ if ($ticket_gate_id === null && $engine_scope !== '') {
         SELECT id
         FROM engine_tat_items
         WHERE customer_id = ?
+          AND customer_pic_id = ?
           AND LOWER(TRIM(engine_scope)) = LOWER(TRIM(?))
           AND gate_status = 'Active'
         ORDER BY actual_start DESC, id DESC
@@ -255,8 +257,9 @@ if ($ticket_gate_id === null && $engine_scope !== '') {
     }
 
     $gate_check->bind_param(
-        'is',
+        'iis',
         $customer_id,
+        $customer_pic_id,
         $engine_scope
     );
 
