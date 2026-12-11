@@ -1,6 +1,16 @@
 <?php
 
 require_once __DIR__ . '/eo_scope.php';
+function notify_env(array $names, string $default = ''): string
+{
+    foreach ($names as $n) {
+        $v = getenv($n);
+        if ($v !== false && trim((string)$v) !== '') {
+            return trim((string)$v);
+        }
+    }
+    return $default;
+}
 
 function notify_stage_label(string $status): string
 {
@@ -29,7 +39,7 @@ function notify_enqueue(mysqli $conn, string $event, string $email, string $subj
 
 function notify_body(string $name, string $line): string
 {
-    $url = rtrim((string)getenv('APP_URL'), '/');
+    $url = rtrim(notify_env(['APP_URL', 'APP_BASE_URL']), '/');
     $name = trim($name) !== '' ? trim($name) : 'Sir/Madam';
     return "Dear " . $name . ",\n\n" . $line . "\n\n"
         . "Please sign in to the CRM-MRO application to see the details"
@@ -180,7 +190,7 @@ function notify_flush_after_response(mysqli $conn): void
 function notify_has_provider(): bool
 {
     return (getenv('MS_TENANT_ID') && getenv('MS_CLIENT_ID') && getenv('MS_CLIENT_SECRET') && getenv('MS_MAIL_SENDER'))
-        || (getenv('BREVO_API_KEY') && getenv('MAIL_FROM'));
+        || (getenv('BREVO_API_KEY') && notify_env(['MAIL_FROM', 'BREVO_SENDER_EMAIL']) !== '');
 }
 
 function notify_flush(mysqli $conn, int $limit = 10): void
@@ -229,13 +239,13 @@ function notify_send_email(string $to, string $subject, string $body): array
         if ($ok) return [true, ''];
         $errors[] = 'Outlook: ' . $err;
     }
-    if (getenv('BREVO_API_KEY') && getenv('MAIL_FROM')) {
+    if (getenv('BREVO_API_KEY') && notify_env(['MAIL_FROM', 'BREVO_SENDER_EMAIL']) !== '') {
         [$ok, $err] = notify_send_brevo($to, $subject, $body);
         if ($ok) return [true, ''];
         $errors[] = 'Brevo: ' . $err;
     }
     if (!$errors) {
-        $errors[] = 'No email sending configuration yet (MS_* or BREVO_API_KEY)';
+        $errors[] = 'No email sending configuration yet (MS_* or BREVO_API_KEY + MAIL_FROM/BREVO_SENDER_EMAIL)';
     }
     return [false, implode(' | ', $errors)];
 }
@@ -315,7 +325,7 @@ function notify_send_graph(string $to, string $subject, string $body): array
 function notify_send_brevo(string $to, string $subject, string $body): array
 {
     $payload = json_encode([
-        'sender' => ['email' => (string)getenv('MAIL_FROM'), 'name' => (string)(getenv('MAIL_FROM_NAME') ?: 'CRM-MRO')],
+        'sender' => ['email' => notify_env(['MAIL_FROM', 'BREVO_SENDER_EMAIL']), 'name' => notify_env(['MAIL_FROM_NAME', 'BREVO_SENDER_NAME'], 'CRM-MRO')],
         'to' => [['email' => $to]],
         'subject' => $subject,
         'textContent' => $body,
