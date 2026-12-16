@@ -532,9 +532,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $changed = ($ok_cl && $up->affected_rows > 0);
                     $up->close();
                     if ($changed) {
-                        $plan_d = max(1, (int)$gate['plan_days']);
+                        $plan_d   = max(1, (int)$gate['plan_days']);
+                        $add_close = 0;
+                        $q_add = $conn->prepare("SELECT COALESCE(SUM(additional_tat_days), 0) AS s FROM crm_tickets WHERE gate_id = ? AND flow_stage = '4. Customer Approved'");
+                        if ($q_add) {
+                            $q_add->bind_param('i', $gid);
+                            $q_add->execute();
+                            $add_close = max(0, (int)($q_add->get_result()->fetch_assoc()['s'] ?? 0));
+                            $q_add->close();
+                        }
+                        $plan_d += $add_close;
+                        $plan_lbl = $add_close > 0 ? 'revised plan' : 'plan';
                         $var    = $final_days - $plan_d;
-                        $var_tx = $var > 0 ? "+{$var} days late vs plan" : ($var < 0 ? abs($var) . " days earlier than plan" : "exactly on plan");
+                        $var_tx = $var > 0 ? "+{$var} days late vs {$plan_lbl}" : ($var < 0 ? abs($var) . " days earlier than {$plan_lbl}" : "exactly on {$plan_lbl}");
+                        if ($add_close > 0) {
+                            $var_tx .= " (" . (int)$gate['plan_days'] . " plan + {$add_close} Add. TAT days)";
+                        }
                         $write_gate_log($gid, 'Gate Closed & TAT Locked', "Gate closed with Actual End {$end_date}. Actual TAT locked at {$final_days} days ({$var_tx}).");
                         $flash_msg = "Gate closed and Actual TAT locked at <strong>{$final_days} days</strong> ({$var_tx}).";
                     } else {
@@ -1299,6 +1312,14 @@ require_once "Partials/header.php";
                         $a_end    = $g['actual_end'] ?? null;
                         $late_start    = ($gstatus === 'Planned' && $p_start !== '' && $p_start < $today_ymd) ? max(0, $days_incl($p_start, $today_ymd) - 1) : 0;
                         $over_plan_end = ($gstatus === 'Active' && $p_end !== '' && $p_end < $today_ymd) ? max(0, $days_incl($p_end, $today_ymd) - 1) : 0;
+
+                        // Revised plan = Plan TAT + Additional TAT yang sudah disetujui Customer pada gate ini.
+                        // Keterangan terlambat/lebih cepat dihitung terhadap revised plan, bukan hanya plan awal.
+                        $add_days_gate = (int)($approved_add_tat_by_gate[$gid] ?? 0);
+                        $revised_days  = $p_days + $add_days_gate;
+                        $revised_end   = ($p_start !== '' && $add_days_gate > 0) ? (string)$calc_plan_end($p_start, $revised_days) : $p_end;
+                        $variance_rev  = $a_days - $revised_days;
+                        $over_rev_end  = ($gstatus === 'Active' && $revised_end !== '' && $revised_end < $today_ymd) ? max(0, $days_incl($revised_end, $today_ymd) - 1) : 0;
                         ?>
                         <?php
                         $gate_tickets = $tickets_by_gate[$gid] ?? [];
@@ -1422,14 +1443,26 @@ require_once "Partials/header.php";
                                         <?php elseif ($gstatus === 'Closed'): ?>
                                             <small style="color:#166534;">(Locked)</small>
                                         <?php endif; ?>
-                                        <?php if ($over_plan_end > 0): ?>
-                                            <small style="color:#dc2626; font-weight:600;">(<?= $over_plan_end ?> days past Plan End)</small>
-                                        <?php endif; ?>
-                                        <?php if ($gstatus === 'Closed' && $variance < 0): ?>
-                                            <small style="color:#16a34a; font-weight:600;">(<?= abs($variance) ?> days ahead of plan)</small>
-                                        <?php endif; ?>
-                                        <?php if ($variance > 0): ?>
-                                            <small style="color:#dc2626; font-weight:600;">(+<?= $variance ?> days vs plan)</small>
+                                        <?php if ($add_days_gate > 0): ?>
+                                            <?php if ($over_rev_end > 0): ?>
+                                                <small style="color:#dc2626; font-weight:600;">(<?= $over_rev_end ?> days past Revised Plan End)</small>
+                                            <?php endif; ?>
+                                            <?php if ($gstatus === 'Closed' && $variance_rev < 0): ?>
+                                                <small style="color:#16a34a; font-weight:600;">(<?= abs($variance_rev) ?> days ahead of revised plan)</small>
+                                            <?php endif; ?>
+                                            <?php if ($variance_rev > 0): ?>
+                                                <small style="color:#dc2626; font-weight:600;">(+<?= $variance_rev ?> days vs revised plan)</small>
+                                            <?php endif; ?>
+                                        <?php else: ?>
+                                            <?php if ($over_plan_end > 0): ?>
+                                                <small style="color:#dc2626; font-weight:600;">(<?= $over_plan_end ?> days past Plan End)</small>
+                                            <?php endif; ?>
+                                            <?php if ($gstatus === 'Closed' && $variance < 0): ?>
+                                                <small style="color:#16a34a; font-weight:600;">(<?= abs($variance) ?> days ahead of plan)</small>
+                                            <?php endif; ?>
+                                            <?php if ($variance > 0): ?>
+                                                <small style="color:#dc2626; font-weight:600;">(+<?= $variance ?> days vs plan)</small>
+                                            <?php endif; ?>
                                         <?php endif; ?>
                                     <?php else: ?>
                                         <?php if (!empty($g['actual_start_invalid'])): ?>
@@ -1439,6 +1472,28 @@ require_once "Partials/header.php";
                                         <?php endif; ?>
                                     <?php endif; ?>
                                 </div>
+                                <?php if ($add_days_gate > 0): ?>
+                                    <div class="bar-note">
+                                        <strong>Revised plan:</strong>
+                                        <?= $p_days ?> plan days + <?= $add_days_gate ?> Add. TAT days =
+                                        <strong><?= $revised_days ?> days</strong> (End: <?= htmlspecialchars($revised_end) ?>)
+                                        <?php if ($a_days > 0): ?>
+                                            &middot; Actual <?= $a_days ?> days:
+                                            <?php if ($variance_rev > 0): ?>
+                                                <span style="color:#dc2626; font-weight:600;"><?= $variance_rev ?> days over the revised plan</span>
+                                            <?php elseif ($variance_rev < 0): ?>
+                                                <span style="color:#16a34a; font-weight:600;">
+                                                    <?= abs($variance_rev) ?> days <?= $gstatus === 'Closed' ? 'ahead of' : 'left within' ?> the revised plan
+                                                </span>
+                                            <?php else: ?>
+                                                <span style="color:#16a34a; font-weight:600;">exactly on the revised plan</span>
+                                            <?php endif; ?>
+                                            <?php if ($variance > 0): ?>
+                                                <span style="color:#64748b;">(plan only: +<?= $variance ?> days)</span>
+                                            <?php endif; ?>
+                                        <?php endif; ?>
+                                    </div>
+                                <?php endif; ?>
                               </div>
                             </div>
                         </div>
