@@ -2,6 +2,7 @@
 require_once "Config/db.php";
 require_once "Config/auth.php";
 require_once "Config/eo_scope.php";
+require_once "Config/security.php";
 require_login();
 
 $user  = current_user();
@@ -24,14 +25,26 @@ $scopes = $is_gmf_eo ? get_eo_scopes($conn, (int)$user['id']) : [];
 $engines = [];
 $load_error = '';
 try {
-    $res = $conn->query(
-        "SELECT ep.customer_id, ep.customer_pic_id, cpw.pic_name, ep.engine_scope, ep.engine_status, ep.esn, ep.engine_type,
-                ep.induction_date, ep.plan_serviceable_date, ep.priority_tier, c.company_name
-         FROM engine_projects ep
-         JOIN customers c ON c.id = ep.customer_id
-         LEFT JOIN customer_pics cpw ON cpw.id = ep.customer_pic_id
-         WHERE (ep.esn IS NOT NULL AND ep.esn <> '') OR ep.priority_tier IS NOT NULL"
-    );
+    // Kolom workload (is_non_project, non_project_note) opsional: bila belum ada di database,
+    // dashboard tetap jalan memakai query lama.
+    $res = false;
+    foreach ([true, false] as $with_workload) {
+        try {
+            $res = $conn->query(
+                "SELECT ep.customer_id, ep.customer_pic_id, cpw.pic_name, ep.engine_scope, ep.engine_status, ep.esn, ep.engine_type,
+                        ep.induction_date, ep.plan_serviceable_date, ep.priority_tier, c.company_name"
+                . ($with_workload ? ", ep.is_non_project, ep.non_project_note" : "") . "
+                 FROM engine_projects ep
+                 JOIN customers c ON c.id = ep.customer_id
+                 LEFT JOIN customer_pics cpw ON cpw.id = ep.customer_pic_id
+                 WHERE (ep.esn IS NOT NULL AND ep.esn <> '') OR ep.priority_tier IS NOT NULL"
+                . ($with_workload ? " OR ep.is_non_project = 1" : "")
+            );
+        } catch (Throwable $e_q) {
+            $res = false;
+        }
+        if ($res) break;
+    }
     if (!$res) {
         $load_error = 'Engine information columns are not available yet. Run the engine info SQL first.';
     } else {
@@ -94,16 +107,66 @@ $status_text = function (array $e) use ($gate_info): string {
 
 // ---- Apply filter and group by tier
 $tiers = [1 => [], 2 => [], 3 => [], 0 => []];
+$non_project = [];
+$shown = [];
 $ga = 0;
 $non_ga = 0;
 foreach ($engines as $e) {
     $is_closed = ((string)$e['engine_status'] === 'Closed');
     if (($is_closed && !$show_closed) || (!$is_closed && !$show_wip)) continue;
-    $t = (int)($e['priority_tier'] ?? 0);
-    if (!isset($tiers[$t])) $t = 0;
-    $tiers[$t][] = $e;
+    $shown[] = $e;
+    if (!empty($e['is_non_project'])) {
+        // Non-Project Workload ditandai manual oleh EO: tidak masuk tabel tier.
+        $non_project[] = $e;
+    } else {
+        $t = (int)($e['priority_tier'] ?? 0);
+        if (!isset($tiers[$t])) $t = 0;
+        $tiers[$t][] = $e;
+    }
     if (stripos((string)$e['company_name'], 'garuda') !== false) $ga++; else $non_ga++;
 }
+// Highlight Last Serv: engine yang belum Closed dengan Plan Serviceable Date terdekat (hari ini atau setelahnya).
+$today_ymd = date('Y-m-d');
+$highlight = array_values(array_filter($shown, function ($e) use ($today_ymd) {
+    return (string)$e['engine_status'] !== 'Closed'
+        && !empty($e['plan_serviceable_date'])
+        && (string)$e['plan_serviceable_date'] >= $today_ymd;
+}));
+usort($highlight, function ($a, $b) {
+    return [(string)$a['plan_serviceable_date'], (string)$a['esn']] <=> [(string)$b['plan_serviceable_date'], (string)$b['esn']];
+});
+$highlight = array_slice($highlight, 0, 3);
+$wm_msgs = [
+    'saved'     => ['#dcfce7', '#166534', 'Engine priority updated.'],
+    'invalid'   => ['#fef2f2', '#991b1b', 'Invalid request.'],
+    'denied'    => ['#fef2f2', '#991b1b', 'You are not assigned to that engine.'],
+    'nocolumns' => ['#fef2f2', '#991b1b', 'Workload columns are not available in the database yet. Run the workload SQL first.'],
+    'error'     => ['#fef2f2', '#991b1b', 'Failed to update the engine priority.'],
+];
+$wm = $_GET['wm'] ?? '';
+$move_form = function (array $e, bool $include_np) use ($has_filter, $show_wip, $show_closed): string {
+    $cur = !empty($e['is_non_project']) ? 'np' : (string)((int)($e['priority_tier'] ?? 0));
+    $opts = ['1' => '1st Tier', '2' => '2nd Tier', '3' => '3rd Tier'];
+    if ($include_np) $opts['np'] = 'Non-Project';
+    $h  = '<form method="POST" action="Actions/update_engine_priority.php" style="margin:0;">';
+    $h .= csrf_field();
+    $h .= '<input type="hidden" name="customer_id" value="' . (int)$e['customer_id'] . '">';
+    $h .= '<input type="hidden" name="customer_pic_id" value="' . (int)$e['customer_pic_id'] . '">';
+    $h .= '<input type="hidden" name="engine_scope" value="' . htmlspecialchars((string)$e['engine_scope']) . '">';
+    if ($has_filter) {
+        $h .= '<input type="hidden" name="f" value="1">';
+        if ($show_wip) $h .= '<input type="hidden" name="wip" value="1">';
+        if ($show_closed) $h .= '<input type="hidden" name="closed" value="1">';
+    }
+    $h .= '<select name="move_to" class="wip-move" onchange="this.form.submit()">';
+    if ($cur === '0') $h .= '<option value="" selected disabled>Set tier…</option>';
+    elseif (!$include_np) $h .= '<option value="" selected disabled>Move to…</option>';
+    foreach ($opts as $k => $lbl) {
+        $h .= '<option value="' . $k . '"' . ($cur === (string)$k ? ' selected' : '') . '>' . $lbl . '</option>';
+    }
+    $h .= '</select></form>';
+    return $h;
+};
 foreach ($tiers as $t => $list) {
     usort($list, function ($a, $b) {
         $pa = $a['plan_serviceable_date'] ?: '9999-12-31';
@@ -129,10 +192,20 @@ require_once "Partials/header.php";
     .wip-tier h3 { margin:0 0 8px 0; color:#075985; font-size:18px; display:flex; align-items:center; gap:10px; }
     .wip-count { font-size:22px; color:#111827; }
     .wip-table-wrap { overflow-x:auto; }
-    .wip-table { width:100%; border-collapse:collapse; font-size:13px; min-width:640px; }
+    .wip-table { width:100%; border-collapse:collapse; font-size:13px; min-width:720px; }
     .wip-table th { text-align:left; padding:6px 8px; border-bottom:1px solid #cbd5e1; color:#334155; }
     .wip-table td { padding:6px 8px; border-bottom:1px solid rgba(148,163,184,.3); }
     .wip-empty { color:#64748b; font-size:13px; padding:6px 2px; }
+    .wip-move { padding:3px 6px; border:1px solid #cbd5e1; border-radius:6px; font-size:12px; background:#fff; }
+    .wip-strip { border-radius:10px; padding:10px 14px; margin-bottom:14px; display:flex; align-items:center; gap:14px; flex-wrap:wrap; }
+    .wip-strip-np { background:#e5e7eb; }
+    .wip-strip-np .wip-strip-title { color:#3f6212; font-weight:700; font-size:16px; }
+    .wip-strip-hl { background:#7cb518; color:#fff; }
+    .wip-strip-hl .wip-strip-title { font-weight:800; font-size:14px; line-height:1.15; letter-spacing:.3px; }
+    .wip-chip { background:#fff; color:#374151; border-radius:8px; padding:6px 10px; font-size:14px; display:inline-flex; align-items:center; gap:8px; flex-wrap:wrap; }
+    .wip-chip strong { font-size:17px; }
+    .wip-chip small { color:#6b7280; }
+    .wip-strip-hl .wip-chip { background:rgba(255,255,255,.92); }
     .wip-side { background:#fff; border-radius:10px; padding:16px; box-shadow:0 2px 8px rgba(0,0,0,.07); text-align:center; }
     .wip-legend { display:flex; justify-content:center; gap:14px; font-size:13px; margin-top:8px; }
     .wip-dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; }
@@ -153,6 +226,9 @@ require_once "Partials/header.php";
     </div>
     <?php if ($load_error !== ''): ?>
         <div style="margin-top:12px;padding:10px 12px;background:#fef2f2;color:#991b1b;border-radius:8px;"><?= htmlspecialchars($load_error) ?></div>
+    <?php endif; ?>
+    <?php if (isset($wm_msgs[$wm])): ?>
+        <div style="margin-top:12px;padding:10px 12px;border-radius:8px;background:<?= $wm_msgs[$wm][0] ?>;color:<?= $wm_msgs[$wm][1] ?>;"><?= htmlspecialchars($wm_msgs[$wm][2]) ?></div>
     <?php endif; ?>
 </div>
 
@@ -177,7 +253,7 @@ require_once "Partials/header.php";
                     <div class="wip-table-wrap">
                         <table class="wip-table">
                             <thead><tr>
-                                <th>Customer</th><th>ESN</th><th>Engine Type</th><th>Ind. Date</th><th>Plan Serv Date</th><th>Status</th>
+                                <th>Customer</th><th>ESN</th><th>Engine Type</th><th>Ind. Date</th><th>Plan Serv Date</th><th>Status</th><th>Priority</th>
                             </tr></thead>
                             <tbody>
                             <?php foreach ($list as $e): ?>
@@ -192,6 +268,7 @@ require_once "Partials/header.php";
                                             <?= htmlspecialchars($status_text($e)) ?>
                                         </a>
                                     </td>
+                                    <td><?= $move_form($e, true) ?></td>
                                 </tr>
                             <?php endforeach; ?>
                             </tbody>
@@ -199,7 +276,38 @@ require_once "Partials/header.php";
                     </div>
                 <?php endif; ?>
             </div>
+            <?php if ($tn === 1): ?>
+                <div class="wip-strip wip-strip-np">
+                    <span class="wip-strip-title">Non-Project Workload :</span>
+                    <?php if (!$non_project): ?>
+                        <span class="wip-empty">-</span>
+                    <?php else: ?>
+                        <?php foreach ($non_project as $e): ?>
+                            <span class="wip-chip">
+                                <strong><?= htmlspecialchars((string)($e['esn'] !== '' && $e['esn'] !== null ? $e['esn'] : $e['engine_scope'])) ?></strong>
+                                <?php if (!empty($e['non_project_note'])): ?><strong><?= htmlspecialchars((string)$e['non_project_note']) ?></strong><?php endif; ?>
+                                <small><?= htmlspecialchars((string)$e['company_name']) ?></small>
+                                <?= $move_form($e, false) ?>
+                            </span>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         <?php endforeach; ?>
+
+        <div class="wip-strip wip-strip-hl">
+            <span class="wip-strip-title">HIGHLIGHT<br>LAST SERV</span>
+            <?php if (!$highlight): ?>
+                <span style="font-size:13px;">No engine with an upcoming Plan Serviceable Date.</span>
+            <?php else: ?>
+                <?php foreach ($highlight as $e): ?>
+                    <span class="wip-chip" title="<?= htmlspecialchars((string)$e['company_name']) ?>">
+                        <strong><?= htmlspecialchars((string)($e['esn'] !== '' && $e['esn'] !== null ? $e['esn'] : $e['engine_scope'])) ?></strong>
+                        <small><?= htmlspecialchars($fmt($e['plan_serviceable_date'])) ?></small>
+                    </span>
+                <?php endforeach; ?>
+            <?php endif; ?>
+        </div>
     </div>
 
     <div class="wip-side">

@@ -217,6 +217,23 @@ if (!empty($scopes)) {
     } catch (Throwable $e) {
         error_log('landing engine info load failed: ' . $e->getMessage());
     }
+
+    // Workload (Project / Non-Project): kolom opsional, dilewati bila belum ada di database.
+    try {
+        $wl_q = $conn->query("SELECT customer_id, customer_pic_id, engine_scope, is_non_project, non_project_note FROM engine_projects");
+        if ($wl_q) {
+            while ($wl = $wl_q->fetch_assoc()) {
+                $key = ((int)$wl['customer_id']) . '||' . ((int)$wl['customer_pic_id']) . '||' . strtolower(trim((string)$wl['engine_scope']));
+                if (isset($scope_map[$key])) {
+                    $idx = $scope_map[$key];
+                    $scopes[$idx]['is_non_project'] = (int)($wl['is_non_project'] ?? 0);
+                    $scopes[$idx]['non_project_note'] = (string)($wl['non_project_note'] ?? '');
+                }
+            }
+        }
+    } catch (Throwable $e) {
+        error_log('landing workload load failed: ' . $e->getMessage());
+    }
 }
 
 // Ringkasan progres pengerjaan per Engine Scope, bukan jumlah Ticket.
@@ -426,6 +443,7 @@ if (isset($ei_msgs[$ei_flash])):
                             <li><span>Plan Serviceable Date</span><strong><?= htmlspecialchars($fmt_d($sc['plan_serviceable_date'] ?? '')) ?></strong></li>
                             <?php if ($can_edit_info): ?>
                                 <li><span>Priority Tier</span><strong><?= htmlspecialchars($tier_lbl[$sc['priority_tier'] ?? ''] ?? '-') ?></strong></li>
+                                <li><span>Workload</span><strong><?= !empty($sc['is_non_project']) ? 'Non-Project' . (($sc['non_project_note'] ?? '') !== '' ? ' (' . htmlspecialchars($sc['non_project_note']) . ')' : '') : 'Project' ?></strong></li>
                             <?php endif; ?>
                         </ul>
                     </div>
@@ -470,6 +488,15 @@ if (isset($ei_msgs[$ei_flash])):
                                         <option value="<?= $tv ?>" <?= ($sc['priority_tier'] ?? '') === (string)$tv ? 'selected' : '' ?>><?= $tl ?></option>
                                     <?php endforeach; ?>
                                 </select>
+                            </label>
+                            <label>Workload Type
+                                <select name="workload_type">
+                                    <option value="Project" <?= empty($sc['is_non_project']) ? 'selected' : '' ?>>Project</option>
+                                    <option value="Non-Project" <?= !empty($sc['is_non_project']) ? 'selected' : '' ?>>Non-Project</option>
+                                </select>
+                            </label>
+                            <label>Non-Project Note
+                                <input type="text" name="non_project_note" maxlength="100" value="<?= htmlspecialchars($sc['non_project_note'] ?? '') ?>" placeholder="e.g. Redel">
                             </label>
                             <label>Induction Date
                                 <input type="date" name="induction_date" value="<?= htmlspecialchars($sc['induction_date'] ?? '') ?>">
