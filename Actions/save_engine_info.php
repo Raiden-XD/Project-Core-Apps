@@ -114,24 +114,60 @@ if ($tier_raw !== '' && !in_array($tier_raw, ['1', '2', '3'], true)) {
 $tier = $tier_raw === '' ? null : (int)$tier_raw;
 $uid  = (int)$user['id'];
 
+// Workload: Project (bawaan) atau Non-Project (mis. Redel), ditandai manual oleh EO.
+$wl_raw = trim((string)($_POST['workload_type'] ?? 'Project'));
+if (!in_array($wl_raw, ['Project', 'Non-Project'], true)) {
+    engine_info_back('invalid');
+}
+$is_np = $wl_raw === 'Non-Project' ? 1 : 0;
+$np_note = trim((string)($_POST['non_project_note'] ?? ''));
+if ($np_note !== '' && !preg_match('/^[A-Za-z0-9][A-Za-z0-9 \/\-\.\(\),]{0,99}$/', $np_note)) {
+    engine_info_back('invalid');
+}
+$np_note = $np_note === '' ? null : $np_note;
+
 try {
+    // Varian lengkap (dengan kolom workload). Bila kolom workload belum ada di database,
+    // otomatis memakai varian lama supaya simpan data engine tetap berjalan.
     $stmt = $conn->prepare(
         "INSERT INTO engine_projects
-            (customer_id, customer_pic_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            (customer_id, customer_pic_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by, is_non_project, non_project_note)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE
             esn = VALUES(esn),
             engine_type = VALUES(engine_type),
             induction_date = VALUES(induction_date),
             plan_serviceable_date = VALUES(plan_serviceable_date),
             priority_tier = VALUES(priority_tier),
-            updated_by = VALUES(updated_by)"
+            updated_by = VALUES(updated_by),
+            is_non_project = VALUES(is_non_project),
+            non_project_note = VALUES(non_project_note)"
     );
-    if (!$stmt) {
-        error_log('save_engine_info prepare failed: ' . $conn->error);
-        engine_info_back(stripos($conn->error, 'Unknown column') !== false ? 'nocolumns' : 'error');
+    if ($stmt) {
+        $stmt->bind_param('iisssssiiis', $customer_id, $pic_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid, $is_np, $np_note);
+    } else {
+        if (stripos($conn->error, 'Unknown column') === false) {
+            error_log('save_engine_info prepare failed: ' . $conn->error);
+            engine_info_back('error');
+        }
+        $stmt = $conn->prepare(
+            "INSERT INTO engine_projects
+                (customer_id, customer_pic_id, engine_scope, esn, engine_type, induction_date, plan_serviceable_date, priority_tier, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON DUPLICATE KEY UPDATE
+                esn = VALUES(esn),
+                engine_type = VALUES(engine_type),
+                induction_date = VALUES(induction_date),
+                plan_serviceable_date = VALUES(plan_serviceable_date),
+                priority_tier = VALUES(priority_tier),
+                updated_by = VALUES(updated_by)"
+        );
+        if (!$stmt) {
+            error_log('save_engine_info prepare failed: ' . $conn->error);
+            engine_info_back(stripos($conn->error, 'Unknown column') !== false ? 'nocolumns' : 'error');
+        }
+        $stmt->bind_param('iisssssii', $customer_id, $pic_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid);
     }
-    $stmt->bind_param('iisssssii', $customer_id, $pic_id, $engine_scope, $esn, $engine_type, $induction, $plan_serv, $tier, $uid);
     $ok = $stmt->execute();
     if (!$ok) {
         error_log('save_engine_info execute failed: ' . $stmt->error);
