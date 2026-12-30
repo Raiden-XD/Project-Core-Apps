@@ -1,0 +1,24 @@
+:root{--navy:#082544;--navy2:#123e68;--blue:#168fd0;--ink:#17283d;--muted:#718096;--line:#e3e9ef;--bg:#f3f6fa}
+*{box-sizing:border-box}
+html body{margin:0;padding:0 max(16px,calc((100vw - 1360px)/2)) 32px;background:var(--bg);font:14px Inter,"Segoe UI",Arial,sans-serif;color:var(--ink)}
+.top{background:var(--navy);color:#fff;margin:0 calc(50% - 50vw) 22px;padding:15px max(16px,calc((100vw - 1360px)/2)) 0;box-shadow:0 3px 14px #08254422}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
+.brand strong{display:block;font-size:21px}.brand span,.who{font-size:13px;color:#c4d6e7}
+.who{background:#ffffff0c;border:1px solid #ffffff22;border-radius:13px;padding:10px 14px}
+.who a{color:#aee6ff;margin-left:10px}
+.nav{display:flex;gap:4px;overflow-x:auto;margin-top:12px}
+.nav a{color:#c4d6e7;text-decoration:none;padding:11px 14px;white-space:nowrap;border-bottom:3px solid transparent}
+.nav a:hover,.nav a.active{color:#fff;border-bottom-color:#4fc3f7}
+body .card{background:#fff;border:1px solid var(--line);border-radius:14px;padding:20px;box-shadow:0 2px 10px #0825440a;overflow-x:auto}
+body .kpi-box{background:#fff;border:1px solid var(--line);border-radius:13px}
+body .kpi-label{color:var(--muted)}body .kpi-value{color:var(--navy);font-size:24px}
+body h1,body h2,body h3{color:var(--navy)}
+body input,body select,body textarea{border:1px solid #d5dee8;border-radius:9px;padding:10px;font:inherit;background:#fff}
+body input[type=checkbox],body input[type=radio]{width:auto}
+body button,body .btn{border-radius:9px;padding:9px 14px;font-weight:600;text-decoration:none}
+body .btn-primary{background:var(--blue);color:#fff}
+body table th{background:#f7f9fc;color:var(--muted);font-size:12px}
+body table td,body table th{border-bottom:1px solid var(--line);padding:11px}
+body .badge{background:#e8f4fb;color:var(--navy2)}
+:focus-visible{outline:3px solid #4fc3f7;outline-offset:2px}
+@media(max-width:700px){body .grid,body .kpi-grid,body form[style*="grid"]{grid-template-columns:1fr!important}}

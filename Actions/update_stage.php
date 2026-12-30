@@ -165,6 +165,17 @@ if ($user['role'] === 'customer' && !empty($user['customer_id'])) {
 }
 
 if ($action === 'send_customer' && $user['role'] === 'gmf_staff') {
+    // PO Procurement must pass the dedicated MLE + MQP approval workflow.
+    $cat_check = $conn->prepare("SELECT category FROM crm_tickets WHERE id = ? LIMIT 1");
+    if ($cat_check) {
+        $cat_check->bind_param('i', $id);
+        $cat_check->execute();
+        $cat_row = $cat_check->get_result()->fetch_assoc();
+        $cat_check->close();
+        if (($cat_row['category'] ?? '') === 'PO Procurement') {
+            back_to_origin();
+        }
+    }
     $uid       = (int)$user['id'];
     $from_draft = '1. Ticketing (Draft/Open)';
     $stmt = $conn->prepare("UPDATE crm_tickets

@@ -2009,28 +2009,6 @@ require_once "Partials/header.php";
             <div class="card">
                 <h2 style="margin:0 0 4px 0;">ACTIONS — Customer</h2>
                 <small style="color:#64748b;">Click a ticket row below to open its full details, discussion, and activity log.</small>
-                <?php if ($is_gmf_eo): ?>
-                    <div style="margin:14px 0 8px 0; font-weight:600; color:#0f172a;">Create New Ticket (Customer Flow)</div>
-                <?php endif; ?>
-                <?php if ($is_gmf_eo): ?>
-                    <div class="grid" style="grid-template-columns: repeat(3, 1fr); gap:14px; margin-bottom:18px;">
-                        <div class="card" style="margin:0; border-top:4px solid #0284c7;">
-                            <h3 style="margin-top:0;">1. PO Procurement</h3>
-                            <p style="font-size:13px; color:#475569;">Part On/Off, part condition (New/OHC), NTE/NPPA contract, and supporting documents.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('PO Procurement') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit PO Procurement</a>
-                        </div>
-                        <div class="card" style="margin:0; border-top:4px solid #06b6d4;">
-                            <h3 style="margin-top:0;">2. Subcon Repair</h3>
-                            <p style="font-size:13px; color:#475569;">PN identification, subcon cost breakdown, vendor selection, and contract review.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('SubCon') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit Subcon Repair</a>
-                        </div>
-                        <div class="card" style="margin:0; border-top:4px solid #10b981;">
-                            <h3 style="margin-top:0;">3. Execution &amp; Finding</h3>
-                            <p style="font-size:13px; color:#475569;">Execution finding evaluation, WS/TAT/cost scenario changes, and approval.</p>
-                            <a href="ticket_form.php?category=<?= urlencode('Execution & Finding') ?>" class="btn btn-primary" style="font-size:12px;">+ Submit Execution &amp; Finding</a>
-                        </div>
-                    </div>
-                <?php endif; ?>
                 <div style="margin-top:14px;">
                     <?php if (empty($tickets)): ?>
                         <p style="color:#64748b;">No tickets exist for this engine scope yet.</p>
@@ -2129,7 +2107,7 @@ require_once "Partials/header.php";
                         <h2 style="margin:0 0 4px 0;">ACTIONS — Internal (GMF EO)</h2>
                         <small style="color:#64748b;">Internal ticket management for engine <strong><?= htmlspecialchars($engine_scope) ?></strong>.</small>
                     </div>
-                    <a href="index.php?customer_id=<?= $customer_id ?>" class="btn btn-primary">Open Full Ticket Summary &rarr;</a>
+                    <a href="ticketing_portal.php?customer_id=<?= $customer_id ?>" class="btn btn-primary">Buka Ticketing Hub &rarr;</a>
                 </div>
 
 

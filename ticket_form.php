@@ -769,7 +769,7 @@ require_once "Partials/header.php";
             </small>
         </div>
 
-        <a href="index.php" class="btn btn-primary">
+        <a href="ticketing_portal.php" class="btn btn-primary">
             &larr; Back to Ticket List
         </a>
 

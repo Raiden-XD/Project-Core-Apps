@@ -147,6 +147,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $allowed_roles = [
                         'admin',
                         'gmf_staff',
+                        'mle',
+                        'mqp',
                         'customer'
                     ];
 
@@ -391,6 +393,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             color: #374151;
         }
     </style>
+    <style>body{background:linear-gradient(135deg,#082544,#123e68);font-family:Inter,"Segoe UI",Arial,sans-serif}.login-box{border-radius:16px}.login-box button{background:#168fd0;border-radius:9px}</style>
 </head>
 
 <body>

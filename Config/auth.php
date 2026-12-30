@@ -61,6 +61,9 @@ function is_customer(): bool
     return has_role('customer');
 }
 
+function is_mle(): bool { return has_role('mle'); }
+function is_mqp(): bool { return has_role('mqp'); }
+
 
 function is_admin(): bool
 {
